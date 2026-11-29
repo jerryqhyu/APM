@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Canvas, type View } from "./Canvas";
 import { Chat } from "./Chat";
+import { CostsPanel } from "./Costs";
 import { type DetailActions, NodeDetails, PlanSummary } from "./Details";
 import { AddNodeDialog, DeleteDialog, ExportDialog, MergeDialog, PickNodeDialog, RunAgentDialog } from "./Dialogs";
 import { useLiveConnection, useLiveEvents } from "./live";
@@ -43,7 +44,7 @@ type Dialog =
   | { kind: "export" }
   | { kind: "settings" };
 
-type Tab = "chat" | "details";
+type Tab = "chat" | "details" | "costs";
 
 function readRoute(): Route {
   const params = new URLSearchParams(window.location.hash.replace(/^#/, ""));
@@ -466,6 +467,9 @@ export function App() {
             >
               Details
             </button>
+            <button role="tab" aria-selected={tab === "costs"} className={cx("tab", tab === "costs" && "active")} onClick={() => setTab("costs")}>
+              Costs
+            </button>
           </div>
           <ActionsMenu
             selected={selectedNodes}
@@ -484,6 +488,15 @@ export function App() {
             focus={focusRun}
             onError={toast}
             onChanged={() => void refresh().catch(fail)}
+          />
+        </div>
+        <div className={cx("tab-panel", "scroll", tab !== "costs" && "hidden")}>
+          <CostsPanel
+            shown={tab === "costs"}
+            onSelect={(id) => {
+              goTo(id);
+              setTab("details");
+            }}
           />
         </div>
         <div className={cx("tab-panel", "scroll", tab !== "details" && "hidden")}>
