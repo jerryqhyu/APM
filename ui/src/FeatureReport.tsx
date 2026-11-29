@@ -12,7 +12,7 @@ import { errorText, timeAgo } from "./util";
 
 const DETAIL: Record<ReportDetail, string> = { brief: "Brief", standard: "Standard", detailed: "Detailed" };
 
-/** The Write report button, in the feature's actions next to Review all tasks and Implement all. */
+/** The Write report button, in the feature's actions next to Review plan and Implement all. */
 export function WriteReportRow({ feature, step, onWrite }: { feature: NodeView; step?: NodeView; onWrite: () => void }) {
   // A feature without a review step (an older plan) may still have a branch: the server says.
   const built = !step || step.delivery !== null;

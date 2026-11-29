@@ -8,7 +8,7 @@ import {
   implementAll,
   query,
   redoEager,
-  reviewAllTasks,
+  reviewPlan,
   saveNodeSettings,
   writeReport,
 } from "./api";
@@ -321,7 +321,7 @@ export function App() {
     exportArchive: () => setDialog({ kind: "export" }),
     openSettings: () => setDialog({ kind: "settings" }),
     reviewTasks: async (id) => {
-      const batch = await reviewAllTasks(id);
+      const batch = await reviewPlan(id);
       await refresh();
       return batch;
     },

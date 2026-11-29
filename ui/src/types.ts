@@ -381,7 +381,6 @@ export interface NodeSettings extends ResolvedSettings {
 
 /** What `apm serve` does on its own (`automation:`). */
 export interface Automation {
-  task_review: boolean;
   reconcile: boolean;
   reconcile_interval_s: number;
   feature_review: boolean;
@@ -414,7 +413,7 @@ export interface PlanCosts {
 /** A change to settings: null puts one back to its default, or (for a feature) inherits it again. */
 export type SettingsChange<T> = { [K in keyof T]?: T[K] | null };
 
-/** What Review all tasks or Implement all did. */
+/** What Review plan or Implement all did. */
 export interface Batch {
   started: Run[];
   /** Queued until there is room under runner.max_concurrent. */

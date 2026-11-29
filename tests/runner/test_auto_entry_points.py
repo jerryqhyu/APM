@@ -1,7 +1,8 @@
-"""Task reviews start on their own whichever way a task is edited: the API, the CLI or the MCP.
+"""No task review starts on its own, whichever way a task is edited: the API, the CLI or the MCP.
+Task reviews run only when asked for (Review task, Review plan).
 
 Each test runs `apm serve`'s app, so the `AutoQueue` is driven by the server's own hub: the edit
-lands as a plan commit, the head watcher announces it, and the queue scans and starts the review.
+lands as a plan commit, the head watcher announces it, and the queue scans, finding nothing to do.
 """
 
 import asyncio
@@ -36,11 +37,7 @@ QUIET_S = 2.0
 def client(
     project: Project, fake_claude: FakeClaude, reviewed: str, monkeypatch: pytest.MonkeyPatch
 ) -> Iterator[TestClient]:
-    """The server's app, with its queue starting runs at once rather than after the debounce.
-
-    It asks for `reviewed` so the task's review is recorded before the server starts: otherwise
-    the queue's startup scan can see the task unreviewed and start a review of its own.
-    """
+    """The server's app, with its queue starting runs at once rather than after the debounce."""
     monkeypatch.setattr(server, "AutoQueue", partial(AutoQueue, debounce_s=0))
     app = server.create_app(project, TOKEN, static_dir=None)
     with TestClient(app, base_url="http://127.0.0.1:4100", headers=AUTH) as test_client:
@@ -49,7 +46,7 @@ def client(
 
 @pytest.fixture
 def reviewed(project: Project) -> str:
-    """A task whose current content already passed its review, so it needs none at startup."""
+    """A task whose current content passed its review: an edit makes it stale."""
     (task,) = tasks(project, "Parse")
     Harness(project).review(task)
     return task
@@ -59,36 +56,22 @@ def reviews(client: TestClient) -> list[dict[str, Any]]:
     return [r for r in client.get("/api/runs").json() if r["agent"] == TASK_REVIEWER]
 
 
-def wait_for_reviews(client: TestClient, count: int, timeout: float = 20.0) -> None:
-    """Waits until `count` task reviews have started and none is still running."""
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        runs = reviews(client)
-        if len(runs) >= count and all(r["status"] != "running" for r in runs):
-            return
-        time.sleep(0.05)
-    raise AssertionError(f"expected {count} task reviews, got {len(reviews(client))}")
-
-
-def assert_one_review_after(client: TestClient, task: str, edit: Callable[[], object]) -> None:
+def assert_no_review_after(client: TestClient, edit: Callable[[], object]) -> None:
+    time.sleep(QUIET_S)
+    edit()
     time.sleep(QUIET_S)
     assert reviews(client) == []
-    edit()
-    wait_for_reviews(client, 1)
-    time.sleep(QUIET_S)  # the review's own finish must not start another
-    runs = reviews(client)
-    assert [(r["node_id"], r["status"]) for r in runs] == [(task, "succeeded")]
 
 
-def test_an_api_edit_starts_one_task_review(client: TestClient, reviewed: str) -> None:
+def test_an_api_edit_starts_no_task_review(client: TestClient, reviewed: str) -> None:
     def edit() -> None:
         response = client.patch(f"/api/nodes/{reviewed}", json={"title": "Parse the input"})
         assert response.status_code == 200, response.text
 
-    assert_one_review_after(client, reviewed, edit)
+    assert_no_review_after(client, edit)
 
 
-def test_a_cli_edit_starts_one_task_review(
+def test_a_cli_edit_starts_no_task_review(
     client: TestClient, project: Project, reviewed: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.chdir(project.code_dir)
@@ -97,10 +80,10 @@ def test_a_cli_edit_starts_one_task_review(
         result = CliRunner().invoke(cli, ["node", "set", handle(reviewed), "--title", "Parse it"])
         assert result.exit_code == 0, result.output
 
-    assert_one_review_after(client, reviewed, edit)
+    assert_no_review_after(client, edit)
 
 
-def test_an_mcp_edit_starts_one_task_review(
+def test_an_mcp_edit_starts_no_task_review(
     client: TestClient, project: Project, reviewed: str
 ) -> None:
     mcp = build_server(project, env={})
@@ -109,7 +92,7 @@ def test_an_mcp_edit_starts_one_task_review(
         arguments = {"node": handle(reviewed), "title": "Parse it"}
         asyncio.run(mcp.call_tool("apm_update_node", arguments))
 
-    assert_one_review_after(client, reviewed, edit)
+    assert_no_review_after(client, edit)
 
 
 def test_status_and_delivery_changes_start_no_review(
@@ -121,8 +104,3 @@ def test_status_and_delivery_changes_start_no_review(
     set_status(project, reviewed, Status.TODO)
     time.sleep(QUIET_S)
     assert reviews(client) == []
-    # The queue was listening all along: an edit to the content does start one.
-    response = client.patch(f"/api/nodes/{reviewed}", json={"title": "Parse the input"})
-    assert response.status_code == 200, response.text
-    wait_for_reviews(client, 1)
-    assert [r["node_id"] for r in reviews(client)] == [reviewed]

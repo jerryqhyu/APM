@@ -26,7 +26,7 @@ type Chain = tuple[CodeRepo, Store, NodeId, list[EagerSlice], str]
 
 @pytest.fixture
 def client(code_repo: CodeRepo, fake_claude: FakeClaude) -> Iterator[TestClient]:
-    configure(code_repo.project, "automation:\n  task_review: false\n  reconcile: false\n")
+    configure(code_repo.project, "automation:\n  reconcile: false\n")
     app = create_app(code_repo.project, TOKEN, static_dir=None)
     with TestClient(app, base_url=BASE, headers=AUTH) as test_client:
         yield test_client

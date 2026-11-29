@@ -169,7 +169,6 @@ runner:
     apm-critic:     { model: sonnet }
     apm-implementer: { model: opus, budget_usd: 5.00, allowed_tools: ["Bash(git *)", "Bash(npm test*)"] }
 automation:                  # what `apm serve` does on its own (§7.7); every switch defaults to on
-  task_review: true
   reconcile: true
   reconcile_interval_s: 300
   feature_review: true
@@ -408,7 +407,7 @@ GET    /api/settings · PATCH /api/settings  { features?, automation? }   apm.ya
 PATCH  /api/nodes/:id/settings  { eager?, task_max_lines?, report?, report_detail? }   null = inherit
 DELETE /api/nodes/:id/settings      a feature's own settings, cleared
 POST   /api/nodes/:id/review-tasks · POST /api/nodes/:id/implement   { mode?, message? }
-                            Review all tasks · Implement all: { started, waiting, skipped }
+                            Review plan · Implement all: { started, waiting, skipped }
 GET    /api/nodes/:id/report        the feature's report: state, the latest one, its GitHub link
 POST   /api/nodes/:id/report        { mode?, message? }   Write report: starts the reporter (§7.10)
 POST   /api/nodes/:id/eager/redo   { mode?, message? }   Redo on an eager feature (§7.9): the run
@@ -493,7 +492,7 @@ claude -p \
 
 **Permission modes** are Claude Code's own, chosen per run: `auto` (the default: Claude decides what is safe and asks about the rest), `manual` (ask before every change), `acceptEdits`, `plan`, `dontAsk`. `runner.permission_mode` in `apm.yaml` sets the default. The critic always runs in `dontAsk`, so a review never stops to ask.
 
-Limits: `max_concurrent` pipelines in total. One conversation takes one turn at a time; a node has one decomposer and one implementer at a time. A request beyond that is refused (HTTP 409), not queued; Review all tasks and Implement all queue theirs instead (§7.8). Stop = SIGTERM to the process group, then SIGKILL after 5s. A run still marked running whose host process has died is marked failed the next time a runner starts.
+Limits: `max_concurrent` pipelines in total. One conversation takes one turn at a time; a node has one decomposer and one implementer at a time. A request beyond that is refused (HTTP 409), not queued; Review plan and Implement all queue theirs instead (§7.8). Stop = SIGTERM to the process group, then SIGKILL after 5s. A run still marked running whose host process has died is marked failed the next time a runner starts.
 
 **Why each flag is there:**
 - The MCP is passed with `--mcp-config` rather than through the plugin's `.mcp.json`, so each run can inject its own env vars. `--strict-mcp-config` keeps your personal MCP servers out of runs, and also drops the plugin's own MCP entry (checked).
@@ -617,12 +616,13 @@ A task (a leaf that is not a review step) must fit in about five minutes of read
 
 **The automation loop** runs inside `apm serve`, each step behind its own `automation` switch (§3.4):
 
-1. `task_review`: creating a task or changing its title, kind or description, through any entry point, queues a review. A queue debounces bursts into one review of the final content. At startup, every `todo` task without a review for its current fingerprint is queued.
-2. `reconcile`: reconcile with retarget (§7.5) every `reconcile_interval_s` seconds.
-3. `feature_review`: when a feature's review step becomes ready, its feature review (§7.6) starts.
-4. `accept_follow_ups`: the follow-ups an incomplete review proposes are accepted, and so task-reviewed.
-5. `implement_follow_ups`: those follow-ups (and only tasks created that way) are implemented once they pass, one PR each into the feature branch; once they merge, step 3 reviews the feature again.
-6. `feature_pr`: a complete review opens the feature's PR into its home. Off, the reviewed commit is recorded and no PR is opened.
+Task reviews are not automated: they run only when asked for (Review task, Review plan). An old `apm.yaml` that still sets `automation.task_review` loads with a warning.
+
+1. `reconcile`: reconcile with retarget (§7.5) every `reconcile_interval_s` seconds.
+2. `feature_review`: when a feature's review step becomes ready, its feature review (§7.6) starts.
+3. `accept_follow_ups`: the follow-ups an incomplete review proposes are accepted; Review plan reviews them.
+4. `implement_follow_ups`: those follow-ups (and only tasks created that way) are implemented once they pass, one PR each into the feature branch; once they merge, step 2 reviews the feature again.
+5. `feature_pr`: a complete review opens the feature's PR into its home. Off, the reviewed commit is recorded and no PR is opened.
 
 Automated runs share `runner.max_concurrent` with everything else, waiting in the queue rather than failing for lack of a slot, and each gets its agent's `budget_usd`.
 
@@ -633,9 +633,9 @@ Automated runs share `runner.max_concurrent` with everything else, waiting in th
 - `eager`: build a feature in one run on one branch, then split it into one pull request per task (§7.9). `apm.runner.feature_runs.implement_feature` is where it plugs in.
 - `report`, `report_detail`: write a feature report once the feature review passes, and how much it says (§7.10).
 
-**Changing them.** `set_defaults`, `set_override` and `clear_override` edit `apm.yaml` in place with ruamel.yaml's round trip (`apm.core.config_edit`): comments, indentation and the spelling of untouched values stay. The result must differ from the original by exactly the change asked for, read the way `parse_config` reads it, and must pass `parse_config`; otherwise nothing is written. Each change is one `settings` commit under the write lock (§3.5). Hand edits to `apm.yaml`, which `apm commit` doesn't take, are committed with it, and the commit says so. A change of the limit doesn't undo passed task reviews: Review all tasks reviews a feature's tasks again.
+**Changing them.** `set_defaults`, `set_override` and `clear_override` edit `apm.yaml` in place with ruamel.yaml's round trip (`apm.core.config_edit`): comments, indentation and the spelling of untouched values stay. The result must differ from the original by exactly the change asked for, read the way `parse_config` reads it, and must pass `parse_config`; otherwise nothing is written. Each change is one `settings` commit under the write lock (§3.5). Hand edits to `apm.yaml`, which `apm commit` doesn't take, are committed with it, and the commit says so. A change of the limit doesn't undo passed task reviews: Review plan reviews a feature's tasks again.
 
-**Review all tasks** (`apm review-tasks <feature>`) starts a task review on every To do task in the feature, nested features included, but not review steps; tasks under review are skipped. **Implement all** (`apm implement <feature>`) starts the implementer on every task that is ready now, stacked ones included, and passes the Implement gate; blocked tasks, and tasks that fail the gate or are under review, are skipped with the reason. On a task, either covers that task.
+**Review plan** (`apm review-tasks <feature>`) starts a task review on every To do task in the feature that isn't green (review state none, stale, too_big, unclear or error), nested features included, but not review steps; tasks that pass and tasks under review are skipped. **Implement all** (`apm implement <feature>`) starts the implementer on every task that is ready now, stacked ones included, and passes the Implement gate; blocked tasks, and tasks that fail the gate or are under review, are skipped with the reason. On a task, either covers that task.
 
 Both go through a `RunQueue` (`apm.runner.queue`): what fits under `max_concurrent` starts at once, the rest waits, oldest first. In `apm serve` the automation loop pumps it ahead of its own queue; it is separate from that queue, so a run asked for by hand never counts as the automatic run of a version. A queued run that can no longer start when its turn comes (the node is gone or changed, or it is already running) is dropped. In the terminal, the command pumps the queue itself and follows every run, each line tagged with its node's handle.
 
@@ -742,7 +742,7 @@ The conversation is the main interface; the graph is what it is about. The [user
   - **Proposals** show as dashed ghost nodes and edges on the level they would land in.
   - **List** (a Graph / List switch, remembered in the browser): the same level as a table of state, progress and tags. At the top level those are the features, and one with no children is marked *Not broken down*: the backlog. Search filters by title, handle and tags (`#tag`, `tag:tag`); tag chips with counts filter by tag.
 - **Right panel**, always there: an action bar on top, then two tabs, Chat and Details:
-  - **Actions:** every operation as a button, for what is selected. One node: status, open, add child, add sibling, rename, switch kind, move, link, delete, Decompose, Implement. Several nodes: status, **merge**, delete. A feature: also **Review all tasks** and **Implement all**, with what started, what waits for room and what was skipped, and **Write report** (§7.10). Nothing selected: add node, check plan, reconcile, commit hand edits, **export archive** (a download; including runs shows the secrets warning first), and **Settings…**: the `features:` defaults and the `automation:` switches, saved to `apm.yaml`.
+  - **Actions:** every operation as a button, for what is selected. One node: status, open, add child, add sibling, rename, switch kind, move, link, delete, Decompose, Implement. Several nodes: status, **merge**, delete. A feature: also **Review plan** and **Implement all**, with what started, what waits for room and what was skipped, and **Write report** (§7.10). Nothing selected: add node, check plan, reconcile, commit hand edits, **export archive** (a download; including runs shows the secrets warning first), and **Settings…**: the `features:` defaults and the `automation:` switches, saved to `apm.yaml`.
   - **Chat:** the conversation with Claude, about the selected node or the whole plan, turn by turn. Past conversations are tabs. Every agent run appears here, so it is also where a decomposition or an implementation is followed. A question or permission prompt shows as a card with its options, or Allow and Deny (with a reason). The permission mode is picked under the message box.
   - **Details:** title (edited in place), state, tags (add and remove), description (markdown, with an editor), for a feature its settings (each with where it comes from: the project, an enclosing feature, or set here; Inherit, or a value of its own) and its eager build (the branch, each task's part and pull request in merge order, what is stale, Redo; §7.9), its report (not written, writing, or written at a commit, with its GitHub link and the report itself; §7.10), what it waits on, depends on (add and remove), is needed by and contains, delivery, and history. With nothing selected, a summary of the plan: progress, what is in progress, what is ready, problems.
 - **Proposal review:** the rationale, the critic's review and the agent's warnings; you can edit any child, leave children out, and accept or reject.
@@ -806,7 +806,7 @@ apm plugin-path                  where the Claude Code plugin is
 | **M7** | Reconciling, stack-aware | Work reaching the default branch moves its node to `done`, with no manual step and no early `done` for stacked PRs | **Built** as `apm reconcile` (§7.5), with "ready, stacked" (§2.3). Tested against local repos and a stand-in for `gh` |
 | **M8** | Archives: `apm export` / `apm import`, Export archive… in the UI (§3.8) | A project, with its history and optionally its runs, round-trips through one `.apm.zip` | **Built**; round trip, refusals and the download are tested |
 | **M9** | Review steps, feature branches and the feature reviewer (§2.5, §7.6) | A feature's tasks merge into its branch; its review step checks the branch against the description and opens the PR on | **Built**; tested with stand-ins for `claude` and `gh` |
-| **M10** | Feature settings and feature-level actions (§7.8) | Settings changed from the UI or the CLI land in `apm.yaml` with its comments kept; the task limit reaches the agents; Review all tasks and Implement all never fail on `max_concurrent` | **Built**; tested with a stand-in for `claude` |
+| **M10** | Feature settings and feature-level actions (§7.8) | Settings changed from the UI or the CLI land in `apm.yaml` with its comments kept; the task limit reaches the agents; Review plan and Implement all never fail on `max_concurrent` | **Built**; tested with a stand-in for `claude` |
 | **M11** | Eager mode (§7.9) | A feature is built in one run, split into a verified chain of one pull request per task, and its later tasks are rebuilt when a task's pull request changes, without rewriting a branch | **Built**; the build, the split (deterministic and by agent), verification, the PR chain, reconcile along it and redo are tested with stand-ins for `claude` and `gh` against real git repos |
 | **M12** | Feature reports (§7.10) | A passing review puts a report of the feature, its decisions and their recorded reasons on the feature branch, linked from its PR; Write report does it by hand | **Built**; the record, the commit and the PR link are tested with stand-ins for `claude` and `gh`, real git and a local `origin` |
 

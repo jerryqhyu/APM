@@ -442,11 +442,9 @@ function FeatureStep({ detail, nodes, actions }: { detail: NodeDetail; nodes: No
             >
               Implement all ready tasks ({ready.length})
             </button>
-            {unreviewed.length > 0 && (
-              <button onClick={() => void reviewAll()} disabled={busy} title="Start a task review on every task of the feature">
-                Review tasks ({unreviewed.length} not reviewed)
-              </button>
-            )}
+            <button onClick={() => void reviewAll()} disabled={busy} title="Start a task review on every task of the feature that hasn't passed its review">
+              Review plan{unreviewed.length > 0 && ` (${unreviewed.length} not reviewed)`}
+            </button>
           </>
         )}
       </div>

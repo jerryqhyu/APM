@@ -1,12 +1,21 @@
 """apm.yaml (plans.md §3.4). Unknown keys are errors, so typos surface instead of being ignored."""
 
 import re
+import warnings
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 from apm.core.errors import ApmError, format_issue
 from apm.core.files import CONFIG_FILE, cached_parse, config_path, read_file_if_exists
@@ -77,7 +86,7 @@ class CodeConfig(_Model):
 class RunnerConfig(_Model):
     max_concurrent: Annotated[int, Field(gt=0)] = 10
     """Agents working at once, every kind together. Ask for more and the rest wait their turn
-    (Review all tasks, Implement all, automation) or are refused with a reason (one by hand)."""
+    (Review plan, Implement all, automation) or are refused with a reason (one by hand)."""
     default_budget_usd: Positive = 2.0
     permission_mode: Literal["auto", "manual", "acceptEdits", "plan", "dontAsk"] = "auto"
     """What agents start in unless you pick another mode for a run."""
@@ -146,11 +155,27 @@ class FeaturesConfig(_Model):
         return overrides
 
 
-class AutomationConfig(_Model):
-    """What `apm serve` does on its own. Each step has its own switch; all are on by default."""
+RETIRED_TASK_REVIEW = (
+    f"{CONFIG_FILE}: automation.task_review is no longer used and is ignored: tasks are reviewed"
+    " only when you ask (Review task, Review plan). Remove it."
+)
 
-    task_review: bool = True
-    """Review a task's size whenever it is created or its title, kind or description changes."""
+
+class AutomationConfig(_Model):
+    """What `apm serve` does on its own. Each step has its own switch; all are on by default.
+    Task reviews are not among them: they run only when asked for (Review task, Review plan).
+    """
+
+    @model_validator(mode="before")
+    @classmethod
+    def _retired_keys(cls, data: Any) -> Any:
+        # `task_review` switched the automatic task reviews, which are gone: an old apm.yaml
+        # that still sets it loads, with a warning.
+        if isinstance(data, dict) and "task_review" in data:
+            warnings.warn(RETIRED_TASK_REVIEW, stacklevel=2)
+            data = {k: v for k, v in data.items() if k != "task_review"}
+        return data
+
     reconcile: bool = True
     """Reconcile (and retarget open PRs) every `reconcile_interval_s` seconds."""
     reconcile_interval_s: Positive = 300.0

@@ -154,18 +154,20 @@ def test_defaults_are_changed_and_committed_keeping_comments(project: Project) -
     before = apm_yaml(project)
     write_apm_yaml(project, f"# My project\n{before}automation:\n  reconcile: true  # keep\n")
     change = set_defaults(
-        project, features={"eager": True, "task_max_lines": 80}, automation={"task_review": False}
+        project,
+        features={"eager": True, "task_max_lines": 80},
+        automation={"feature_review": False},
     )
     assert change.sha is not None
     assert change.config.features.eager is True
-    assert change.config.automation.task_review is False
+    assert change.config.automation.feature_review is False
     text = apm_yaml(project)
     assert text.startswith("# My project\n")
-    assert "  reconcile: true  # keep\n  task_review: false\n" in text
+    assert "  reconcile: true  # keep\n  feature_review: false\n" in text
     assert text.endswith("features:\n  eager: true\n  task_max_lines: 80\n")
     entry = log(project.apm_dir)[0]
     assert entry.subject == (
-        "settings: eager mode on, task size limit 80 lines, automation task_review off"
+        "settings: eager mode on, task size limit 80 lines, automation feature_review off"
     )
     assert entry.trailers["APM-Op"] == "settings"
     assert entry.trailers["APM-Actor"] == "user"

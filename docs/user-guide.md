@@ -241,15 +241,15 @@ APM checks this before a task is built. A **task review** (the `apm-task-reviewe
 - **Unclear**: too vague to estimate. It says what is missing; add it to the description.
 - **Error**: the review failed or was cut off (for example, `apm serve` was stopped). The task is unlocked and shows the error. APM tries once more for the same content, then waits until you edit the task or start a review yourself.
 
-**When it runs.** While `apm serve` is up, a review is queued whenever a task is created or its title, kind or description changes, from anywhere: the UI, the terminal, MCP or an agent. A burst of edits becomes one review, of the final content. Changing only the status or recording a delivery doesn't count. When `apm serve` starts, it reviews every To do task that has no review for its current content. To start one yourself, press **Review task** on the task, or run `apm run task-reviewer <handle>`. To review every To do task of a feature, press **Review all tasks** on it (see [A whole feature at once](#a-whole-feature-at-once)).
+**When it runs.** Only when you ask: creating or editing a task starts no review. To review one task, press **Review task** on the task, or run `apm run task-reviewer <handle>`. To review every task of a feature that isn't green yet (no review, stale, too big, unclear or failed), press **Review plan** on it; tasks that already pass are skipped (see [A whole feature at once](#a-whole-feature-at-once)).
 
 **A feature that isn't broken down yet is not a task.** A top-level node with nothing inside it (**Not broken down** in the List view) is never reviewed on its own, so you can write and discuss it in its conversation as long as you like. Its next step is usually **Decompose**. To build it as one task instead, press **Review task**: Implement waits for that review to pass, as for any task.
 
-**Changing the limit** doesn't undo the reviews that passed: they were for the old limit. Press **Review all tasks** on a feature, or run `apm review-tasks <feature>`, to check its tasks against the new one.
+**Changing the limit** doesn't undo the reviews that passed: they were for the old limit. Their reviews still pass, so **Review plan** skips them: press **Review task** on each one, or run `apm run task-reviewer <handle>`. `apm review-tasks <feature>` is the terminal's Review plan; run `apm review-tasks <feature>`, to check its tasks against the new one.
 
 **The lock.** While its review runs, a task can't be edited, moved, merged, deleted, decomposed or implemented. The UI shows **Under review** and disables those actions; the API, the terminal and MCP refuse with "under review". The lock ends when the review finishes, fails or is cancelled, and a lock left behind by a run that died doesn't count.
 
-**The gate.** Implement on a To do task needs a **Pass** for its current content. Edit a passed task's title, kind or description and it needs a new review. Tasks already In progress or Done aren't gated, and neither are review steps. The gate holds even with `automation.task_review` off; that switch only stops the reviews `apm serve` starts on its own (see [Automation](#automation)).
+**The gate.** Implement on a To do task needs a **Pass** for its current content. Edit a passed task's title, kind or description and it needs a new review. Tasks already In progress or Done aren't gated, and neither are review steps.
 
 ## Having Claude build a node
 
@@ -280,7 +280,7 @@ Select a feature (a node with children). The **Tasks** row of the **Actions** me
 
 | Button | What it does |
 |---|---|
-| **Review all tasks** | Starts a task review on every To do task. A task already under review is skipped. A task that passed is reviewed again, against the limit as it is now. |
+| **Review plan** | Starts a task review on every To do task that isn't green: no review, stale, too big, unclear or failed. Tasks that pass, and tasks already under review, are skipped. Always available: when every task passes it starts none and says so. |
 | **Implement all** | Asks first, then starts Claude on every task that is ready now (**Ready · stacked** included) and has a passing task review of its current content. Blocked tasks, tasks without a passing review and tasks under review are skipped. |
 
 No more than `runner.max_concurrent` agents run at once: the rest wait their turn and start as others finish, so neither button fails for lack of room. Below the buttons you see what started, what waits for room, and what was skipped and why.
@@ -378,7 +378,7 @@ It changes no files. Its verdict goes into the review step's description under *
 
 - **Questions for you.** When something only you can settle (the description leaves it open, a gap could be built or left out, a criterion can't be checked by reading the code), the reviewer asks, with a few likely answers to pick from. Pick one or write your own, skip any you like, and press **Send**: the reviewer looks again with your answers in the same conversation, and they are kept in the feature's description under **Decisions**, where every later review and every task's builder reads them. While a review has questions open, its follow-ups wait for your answers, even with `accept_follow_ups` on, as the answers may change what is to be built.
 - **Follow-up tasks.** Proposed ones come with a tick box each: untick what you don't want and press **Add**, or **Edit first…** to change their descriptions, or **Dismiss**. Once added, each shows where it stands.
-- **What it found.** The summary, every acceptance criterion with its evidence, and the issues. **Add as task** turns an issue into a task in the feature, with the issue, where it is and the suggested fix as its description; like the follow-ups, it is built on its own once its task review passes.
+- **What it found.** The summary, every acceptance criterion with its evidence, and the issues. **Add as task** turns an issue into a task in the feature, with the issue, where it is and the suggested fix as its description; like the follow-ups, it is built on its own once its task review passes (press **Review plan** to review it).
 
 Claude says "complete" only when every criterion is met and nothing major is wrong. APM holds it to that: a "complete" with a missing criterion or a major issue is recorded as incomplete.
 
@@ -411,7 +411,7 @@ A long record is kept to a sensible size: Claude's replies in long conversations
 
 **When it is written.** On its own, once the feature's review passes: APM opens the feature's pull request first, then writes the report, commits it to the feature branch (a new commit, pushed without force, so it joins the open pull request) and links it from the pull request's description. The pull request never waits for the report. If the report fails or takes more than 30 minutes, the review's conversation says so and how to write it by hand. A feature inside a feature gets its report on its own branch, which goes into the enclosing feature's branch with it.
 
-**By hand**, press **Write report** on a feature (in the **Actions** menu, under **Review all tasks** and **Implement all**), or run `apm report <feature>`. It works whenever the feature branch has work on it, before or after the review, and whether or not reports are on. You can add guidance ("say more about the file format"). Each time, APM rewrites the report and adds a new commit. A reply in the report's conversation rewrites it too.
+**By hand**, press **Write report** on a feature (in the **Actions** menu, under **Review plan** and **Implement all**), or run `apm report <feature>`. It works whenever the feature branch has work on it, before or after the review, and whether or not reports are on. You can add guidance ("say more about the file format"). Each time, APM rewrites the report and adds a new commit. A reply in the report's conversation rewrites it too.
 
 **Where to see it.** A feature's **Details** show its report: not written yet, being written, or written at a commit, with a link to the file on GitHub, and **Show** displays it. `apm report <feature> --show` prints it. Claude's work on it is in the feature's conversation.
 
@@ -543,11 +543,10 @@ When you type an override by hand, a handle works as the key. Put a handle of di
 
 ### Automation
 
-While `apm serve` is up it can take a feature from review to pull request on its own: it reviews tasks as they change, reconciles every few minutes (retargeting stacked pull requests), starts a feature's review once its review step is Ready, accepts the follow-up tasks that review proposes, builds them once their task review passes (one pull request each, into the feature branch), reviews the feature again once they merge, and opens the feature's pull request when it passes. For an eager feature it also rebuilds the tasks after one whose pull request changed. Each step has its own switch under `automation:`, and turning one off stops only that step:
+While `apm serve` is up it can take a feature from review to pull request on its own: it reconciles every few minutes (retargeting stacked pull requests), starts a feature's review once its review step is Ready, accepts the follow-up tasks that review proposes, builds them once their task review passes (press **Review plan** to review them) (one pull request each, into the feature branch), reviews the feature again once they merge, and opens the feature's pull request when it passes. For an eager feature it also rebuilds the tasks after one whose pull request changed. Each step has its own switch under `automation:`, and turning one off stops only that step:
 
 | Key | Default | What it does |
 | --- | --- | --- |
-| `task_review` | `true` | Review a task when it is created or its title, kind or description changes, and review unreviewed To do tasks when `apm serve` starts. Turning it off stops only these automatic reviews: the Implement gate, the review state and the **Review task** button stay, so you review a task by hand before building it. |
 | `reconcile` | `true` | Reconcile, and retarget open pull requests, every `reconcile_interval_s` seconds. Every minute APM also asks GitHub how each pull request waiting for review stands (shown in Details), and reconciles at once when one merges, so its task turns **Done** without waiting. |
 | `reconcile_interval_s` | `300` | Seconds between those reconciles. Must be above 0. |
 | `feature_review` | `true` | Start a feature's review once its review step becomes Ready. |
@@ -619,7 +618,7 @@ Imported runs are history only: you can read them, but nothing starts again. A r
 | A run fails with "couldn't start claude" | Install the Claude Code CLI and sign in. Check that `claude --version` works in your terminal. |
 | A run fails with a budget error | Raise `default_budget_usd`, or the agent's own `budget_usd`, in `.apm/apm.yaml`. |
 | "… is already running" | One conversation takes one turn at a time, and a node has one Decompose or Implement at a time. Wait, or press **Stop**. |
-| "10 runs are already active" | Raise **Agents at once** in Settings (`runner.max_concurrent`), or wait for one to finish. **Review all tasks** and **Implement all** never say this: their runs wait their turn. |
+| "10 runs are already active" | Raise **Agents at once** in Settings (`runner.max_concurrent`), or wait for one to finish. **Review plan** and **Implement all** never say this: their runs wait their turn. |
 | A setting is refused, e.g. `features.task_max_lines: Input should be greater than or equal to 5` | The message names the setting and what it accepts. Nothing was changed. |
 | "APM couldn't make this change without touching other settings" | Something in `apm.yaml` can't be written back exactly as it is. Make the change by hand in `.apm/apm.yaml`. |
 | Implement is greyed out | Hover over it: the node has children, is blocked, or is already done. On a task of an eager feature that was split, its work comes from the split: use **Redo** on the feature. |

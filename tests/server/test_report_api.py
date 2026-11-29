@@ -22,7 +22,7 @@ from tests.server.test_app import AUTH, BASE, TOKEN
 def client(code_repo: CodeRepo, fake_claude: FakeClaude) -> Iterator[TestClient]:
     project = code_repo.project
     # Only what a test starts runs: nothing on its own in between.
-    off = "automation:\n  task_review: false\n  feature_review: false\n  reconcile: false\n"
+    off = "automation:\n  feature_review: false\n  reconcile: false\n"
     config = project.apm_dir / "apm.yaml"
     config.write_text(config.read_text() + off)
     app = create_app(project, TOKEN, static_dir=None)

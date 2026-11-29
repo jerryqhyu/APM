@@ -63,7 +63,7 @@ from apm.core.timeline import builder, node_timeline
 from apm.core.views import all_nodes_view, level_json, node_history, node_ref, node_view, search
 from apm.runner.agents import AGENTS, MODES
 from apm.runner.auto import AutoQueue
-from apm.runner.feature_runs import Batch, implement_feature, review_all_tasks
+from apm.runner.feature_runs import Batch, implement_feature, review_plan
 from apm.runner.runner import Runner
 from apm.server.security import bearer, host_is_loopback, origin_allowed, token_matches
 
@@ -151,7 +151,7 @@ class IssueTask(BaseModel):
 
 
 class StartBatch(BaseModel):
-    """Review all tasks, or Implement all, on a feature."""
+    """Review plan, or Implement all, on a feature."""
 
     mode: str | None = None
     message: str = ""
@@ -553,10 +553,10 @@ def create_app(
 
     @app.post("/api/nodes/{node}/review-tasks")
     async def review_tasks(node: str, body: StartBatch | None = None) -> dict[str, Any]:
-        """Review all tasks: a task review on every To do task in the feature."""
+        """Review plan: a task review on every To do task in the feature that isn't green."""
         graph, node_id = locate(node)
         body = body or StartBatch()
-        batch = review_all_tasks(queue, node_id, mode=body.mode, message=body.message)
+        batch = review_plan(queue, node_id, mode=body.mode, message=body.message)
         return batch_view(graph, batch)
 
     @app.post("/api/nodes/{node}/implement")
