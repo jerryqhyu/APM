@@ -24,7 +24,7 @@ import { Outline } from "./Outline";
 import { ProposalReview } from "./ProposalReview";
 import { SettingsDialog } from "./Settings";
 import { type Theme, useTheme } from "./theme";
-import type { AgentRequest, Level, NodeDetail, NodeView, Project, Proposal, Run, Status, Tree } from "./types";
+import type { AgentRequest, Asked, Level, NodeDetail, NodeView, Project, Proposal, Run, Status, Tree } from "./types";
 import { Spinner } from "./ui";
 import { AGENT_LABEL, type Thread, cx, errorText, isSplit, proposalSummary, stackedName, threadsOf, timeAgo } from "./util";
 
@@ -95,13 +95,36 @@ export function App() {
   const [view, setView] = useRemembered<View>("apm-view", "graph", ["graph", "list"]);
   // The conversation to show: one you just started, or the one the address names (`#…&chat=`).
   const [focusRun, setFocusRun] = useState<string | null>(() => hashParams().get("chat"));
-  const [toasts, setToasts] = useState<{ id: number; text: string }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; text: string; action?: { label: string; run: () => void } }[]>([]);
   const [fatal, setFatal] = useState<string | null>(null);
   const toastId = useRef(0);
 
   const nodes = tree?.nodes ?? [];
   const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const running = useMemo(() => new Set(runningRuns.map((r) => r.node_id).filter(Boolean)), [runningRuns]);
+  // What Claude is waiting on you for: each request, with the node its run is about ("" for a
+  // conversation about the whole plan). `askingWithin` files each one under that node and every
+  // node around it, so a feature shows what its tasks are asking.
+  const asked = useMemo(
+    () => requests.map((request) => ({ request, node: runningRuns.find((r) => r.id === request.run_id)?.node_id ?? "" })),
+    [requests, runningRuns],
+  );
+  const askingWithin = useMemo(() => {
+    const within = new Map<string, Asked[]>();
+    for (const item of asked) {
+      if (!item.node) within.set("", [...(within.get("") ?? []), item]);
+      for (let id: string | null = item.node || null; id; id = byId.get(id)?.parent ?? null) {
+        within.set(id, [...(within.get(id) ?? []), item]);
+      }
+    }
+    return within;
+  }, [asked, byId]);
+  const askingNodes = useMemo(() => new Set(asked.map((a) => a.node).filter(Boolean)), [asked]);
+  const askingAround = useMemo(() => new Set([...askingWithin.keys()].filter(Boolean)), [askingWithin]);
+  // The browser tab says so too, for when APM is in a tab you aren't looking at.
+  useEffect(() => {
+    document.title = requests.length ? `(${requests.length}) Needs you · APM` : "APM";
+  }, [requests.length]);
   const proposedOn = useMemo(() => new Set(proposals.map((p) => p.node_id)), [proposals]);
   const selectedSet = useMemo(() => new Set(route.selected), [route.selected]);
   const selectedNodes = route.selected.map((id) => byId.get(id)).filter((n): n is NodeView => n !== undefined);
@@ -109,9 +132,9 @@ export function App() {
   // What the right panel is about: the node you picked, else the feature you are inside.
   const focusId = primary ?? (route.selected.length === 0 ? route.root : null);
 
-  const toast = useCallback((text: string) => {
+  const toast = useCallback((text: string, action?: { label: string; run: () => void }) => {
     const id = ++toastId.current;
-    setToasts((before) => [...before, { id, text }]);
+    setToasts((before) => [...before, { id, text, action }]);
     window.setTimeout(() => setToasts((before) => before.filter((t) => t.id !== id)), 7000);
   }, []);
 
@@ -222,7 +245,20 @@ export function App() {
     if (event.type === "proposal.created") {
       toast(proposalSummary(event.proposal, byId.get(event.proposal.node_id)?.title ?? "a node"));
     }
-    if (event.type === "run.request") toast("Claude is waiting for your answer.");
+    if (event.type === "run.request") {
+      const where = event.request.run_id;
+      toast("Claude is waiting for your answer.", {
+        label: "Answer",
+        run: () => {
+          const run = runningRuns.find((r) => r.id === where);
+          if (run) showRun(run);
+          else {
+            setFocusRun(where);
+            setTab("chat");
+          }
+        },
+      });
+    }
     if (event.type === "run.finished" && event.run.status === "failed" && !event.run.parent_run) {
       toast(`A run failed: ${event.run.error ?? "no reason given"}`);
     }
@@ -421,7 +457,16 @@ export function App() {
         <div className="topbar-right">
           <ConversationsMenu byId={byId} onOpen={showRun} onError={toast} />
           {requests.length > 0 && (
-            <Menu label={`Needs you ${requests.length}`} title="Claude is waiting for your answer" tone="accent">
+            <Menu
+              label={
+                <>
+                  <span className="pulse" aria-hidden />
+                  Needs you {requests.length}
+                </>
+              }
+              title="Claude is waiting for your answer"
+              tone="needs-you"
+            >
               {requests.map((request) => {
                 const run = runOf(request);
                 return (
@@ -495,6 +540,7 @@ export function App() {
           selected={selectedSet}
           root={route.root}
           running={running}
+          asking={askingAround}
           proposed={proposedOn}
           onPick={(id, additive) => {
             if (additive) select(id, true);
@@ -517,6 +563,7 @@ export function App() {
           level={level}
           selected={selectedSet}
           running={running}
+          asking={askingAround}
           proposals={proposals}
           onSelect={select}
           onOpen={open}
@@ -553,6 +600,7 @@ export function App() {
             </button>
             <button role="tab" aria-selected={tab === "chat"} className={cx("tab", tab === "chat" && "active")} onClick={() => setTab("chat")}>
               Chat
+              {asked.some((a) => a.node === (chatNode?.id ?? "")) && <span className="pulse" title="Claude is waiting for your answer here" />}
               <span className="tab-sub">{chatNode ? chatNode.title : "whole plan"}</span>
             </button>
             <button role="tab" aria-selected={tab === "costs"} className={cx("tab", tab === "costs" && "active")} onClick={() => setTab("costs")}>
@@ -592,7 +640,7 @@ export function App() {
         </div>
         <div className={cx("tab-panel", "scroll", tab !== "details" && "hidden")}>
           {detail && detailActions && focusId ? (
-            <NodeDetails detail={detail} nodes={nodes} actions={detailActions} />
+            <NodeDetails detail={detail} nodes={nodes} actions={detailActions} asking={askingWithin.get(detail.id) ?? []} askingNodes={askingNodes} onError={toast} />
           ) : selectedNodes.length > 1 ? (
             <article className="details">
               <h2 className="headline">{selectedNodes.length} nodes selected</h2>
@@ -779,6 +827,17 @@ export function App() {
         {toasts.map((t) => (
           <div key={t.id} className="toast">
             {t.text}
+            {t.action && (
+              <button
+                className="toast-action"
+                onClick={() => {
+                  t.action!.run();
+                  setToasts((before) => before.filter((other) => other.id !== t.id));
+                }}
+              >
+                {t.action.label}
+              </button>
+            )}
           </div>
         ))}
       </div>
@@ -868,7 +927,7 @@ function Menu({
   /** The button is just an icon. */
   icon?: boolean;
   title: string;
-  tone?: "warn" | "bad" | "accent";
+  tone?: "warn" | "bad" | "accent" | "needs-you";
   spinner?: boolean;
   /** Called as the list opens: to load what it shows. */
   onOpen?: () => void;

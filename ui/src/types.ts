@@ -476,6 +476,12 @@ export interface AgentRequest {
   kind: "permission" | "question" | "plan";
 }
 
+/** A request Claude is waiting on, and the node its run is about ("" for the whole plan). */
+export interface Asked {
+  request: AgentRequest;
+  node: string;
+}
+
 export interface Question {
   question: string;
   header?: string;

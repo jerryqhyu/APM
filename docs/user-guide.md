@@ -146,7 +146,12 @@ Every change it makes is recorded in the plan's history with its name on it, so 
 
 **When Claude asks you something**, a card appears in the conversation with the question and its options. Pick one, or type your own answer, and press **Answer**.
 
-**When Claude wants to do something that needs your say-so**, a card shows exactly what, for example the command it wants to run. Press **Allow**, or **Deny**; you can type a reason, which Claude sees. Nothing happens until you answer. The top bar shows **Needs you** while a card is waiting.
+**When Claude wants to do something that needs your say-so**, a card shows exactly what, for example the command it wants to run. Press **Allow**, or **Deny**; you can type a reason, which Claude sees. Nothing happens until you answer. While a card is waiting, it shows wherever you look:
+- **Needs you** in the top bar, in colour;
+- a **Needs you** badge on the node's card and list row, and on the feature around it;
+- a pulsing dot in the outline and on the **Chat** tab;
+- the browser tab's title, e.g. *(1) Needs you · APM*;
+- the question itself, at the top of the node's **Details** and its feature's, where you can answer it without opening the conversation.
 
 **Stop** ends a run that is going.
 
