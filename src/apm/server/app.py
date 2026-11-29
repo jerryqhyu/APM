@@ -22,7 +22,7 @@ from apm.core import ops
 from apm.core.archive import SUFFIX, export_archive
 from apm.core.config import ApmConfig, read_config
 from apm.core.config_edit import Scalar
-from apm.core.costs import live_cost, plan_costs, read_costs
+from apm.core.costs import node_cost_view, plan_costs, read_costs
 from apm.core.eager import eager_view
 from apm.core.errors import ApmError
 from apm.core.files import read_body, render_body
@@ -265,6 +265,7 @@ def create_app(
             ],
             "settings": node_settings(config, graph, node_id),
             "eager": eager_view(store, config, graph, node_id),
+            "cost": asdict(node_cost_view(project.apm_dir, graph, node_id)),
             "budget": budget_view(graph, node_id),
         }
 
@@ -274,7 +275,7 @@ def create_app(
         """
         for feature in [node_id, *graph.ancestors(node_id)]:
             if (budget := automation.paused.get(feature)) is not None:
-                spent = live_cost(graph, store, read_costs(project.apm_dir), feature).total
+                spent = node_cost_view(project.apm_dir, graph, feature).total
                 feature_ref = node_ref(graph, feature)
                 return {"feature": feature_ref, "budget_usd": budget, "spent_usd": spent}
         return None

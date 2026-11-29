@@ -168,6 +168,8 @@ export interface NodeDetail extends NodeView {
   settings: NodeSettings;
   /** A feature's eager build, or a task's place in one; null when eager mode doesn't apply. */
   eager: EagerFeature | EagerTaskInfo | null;
+  /** What its runs have cost, its children's included; frozen once its work merged. */
+  cost: { total: number; by_agent: Record<string, number>; frozen: boolean; merged: string | null };
   /** The feature at or above it whose budget has paused automation, as of the last scan. */
   budget: { feature: NodeRef; budget_usd: number; spent_usd: number } | null;
 }
