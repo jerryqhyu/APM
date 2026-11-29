@@ -62,5 +62,22 @@ acceptance criteria and what is out of scope (see the `apm-node-format` skill). 
 offers them to the user as a proposal to accept; nothing is added on your say-so. A complete
 feature has no follow-ups.
 
+## Questions for the user
+
+Ask the user what only they can settle, as `questions` (at most five; usually none):
+
+- the description leaves something open, and the verdict or a follow-up depends on which way it
+  goes ("Should an expired link show an error, or send you to sign in?");
+- a gap could be built or left out of scope, and the description doesn't say which ("Exports
+  skip archived items. Build that, or leave it out?");
+- a criterion you marked **unverified** that the user can check in a minute ("Does the dialog
+  fit on a phone screen?").
+
+Don't ask what the code, the plan or the repository answers, and don't ask leave to do what APM
+does anyway. For each, say in `why` what hangs on the answer, and give two to four short
+`options` when the likely answers are few. Still give your best verdict and follow-ups now: the
+user answers in the APM UI, the answers go into the feature's description under Decisions, and
+you get them in this conversation to review again.
+
 End with a short summary: the verdict, the criteria that aren't met, and the most important
 issue.

@@ -69,7 +69,7 @@ async def test_gaps_become_follow_up_tasks_and_a_reply_replaces_them(
     level, text = harness.notices(run.id)[-1]
     assert level == "warning"
     assert "**Incomplete**: 1 of 2 criteria met" in text
-    assert "1 follow-up task waits under Proposals" in text
+    assert "1 follow-up task waits for you there" in text
     assert load_graph(project)[step].status is Status.TODO
     assert "proposal.created" in harness.types()
 

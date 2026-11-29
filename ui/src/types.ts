@@ -44,6 +44,31 @@ export interface NodeView {
   review_step: string | null;
   /** The feature's branch, once APM has made it. */
   feature_branch: string | null;
+  /** Where its pull request stands on GitHub, as last seen. Null when unknown or it has none. */
+  pr: PrStatus | null;
+  /** Ready, but its review keeps it from being built: no passing review of what it says now. */
+  gate: Gate | null;
+}
+
+/** Why a ready task can't be built yet (src/apm/core/task_review.py `review_gate`). */
+export type Gate = "breakdown" | "unreviewed" | "too_big" | "unclear" | "error";
+
+/** A pull request on GitHub (src/apm/core/pr_status.py). */
+export interface PrStatus {
+  url: string;
+  state: "open" | "draft" | "merged" | "closed";
+  review: "approved" | "changes_requested" | "waiting";
+  checks: "passing" | "failing" | "running" | "none";
+  checked: number;
+}
+
+/** One moment of a node's story (src/apm/core/timeline.py). */
+export interface Moment {
+  time: number;
+  text: string;
+  who: string;
+  run: string | null;
+  url: string | null;
 }
 
 export interface NodeRef {
@@ -163,8 +188,21 @@ export interface NodeDetail extends NodeView {
   proposals: Proposal[];
   under_review: boolean;
   /** Null while task review is off. */
-  review: { state: "none" | "running" | "stale" | "pass" | "too_big" | "unclear" | "error"; summary?: string; missing?: string[]; error?: string } | null;
+  review: {
+    state: "none" | "running" | "stale" | "pass" | "too_big" | "unclear" | "error";
+    verdict?: "pass" | "too_big" | "unclear" | "error";
+    summary?: string;
+    missing?: string[];
+    error?: string;
+    reviewed_at?: number;
+    /** What changed since the review, when it is stale: `the title`, `Approach edited`. */
+    changes?: string[] | null;
+  } | null;
   implement_blocker: string | null;
+  /** The conversation building it, while it is in progress. */
+  builder: Run | null;
+  /** What happened to it, oldest first. */
+  timeline: Moment[];
   settings: NodeSettings;
   /** A feature's eager build, or a task's place in one; null when eager mode doesn't apply. */
   eager: EagerFeature | EagerTaskInfo | null;
@@ -172,6 +210,85 @@ export interface NodeDetail extends NodeView {
   cost: { total: number; by_agent: Record<string, number>; frozen: boolean; merged: string | null };
   /** The feature at or above it whose budget has paused automation, as of the last scan. */
   budget: { feature: NodeRef; budget_usd: number; spent_usd: number } | null;
+  /** On a feature with a review step, and on the step: its review and what to do next. */
+  feature_review: FeatureReviewCard | null;
+}
+
+// --- the feature review card (src/apm/core/review_next.py) ---
+
+export type ReviewNextKey =
+  | "waiting"
+  | "start"
+  | "reviewing"
+  | "failed"
+  | "answer"
+  | "accept"
+  | "build"
+  | "rerun"
+  | "merge"
+  | "open_pr"
+  | "done";
+
+export interface FeatureReviewQuestion {
+  question: string;
+  /** What hangs on the answer. */
+  why: string;
+  /** Likely answers; the user can always write their own. */
+  options: string[];
+  /** Your answer, once sent. */
+  answer: string | null;
+}
+
+export interface FeatureReviewIssue {
+  severity: "blocker" | "major" | "minor";
+  problem: string;
+  where: string;
+  suggestion: string;
+  /** The task you added for it, if you did. */
+  task: string | null;
+}
+
+export interface FeatureReviewCriterion {
+  criterion: string;
+  status: "met" | "partial" | "missing" | "unverified";
+  evidence: string;
+}
+
+export interface FeatureReviewView {
+  id: string;
+  run_id: string | null;
+  branch: string;
+  sha: string;
+  created: number;
+  /** The verdict APM holds the review to: complete only with every criterion met. */
+  complete: boolean;
+  verdict: "complete" | "incomplete";
+  summary: string;
+  criteria: FeatureReviewCriterion[];
+  issues: FeatureReviewIssue[];
+  questions: FeatureReviewQuestion[];
+  answered: boolean;
+  /** How many follow-up tasks it proposed. */
+  follow_ups: number;
+}
+
+export interface FeatureReviewCard {
+  feature: string;
+  step: string;
+  /** The latest review; null before the first. */
+  review: FeatureReviewView | null;
+  /** The review run working now. */
+  running: string | null;
+  failed: { run: string; error: string | null } | null;
+  /** Its follow-up tasks, while they wait for you to add them. */
+  proposal: Proposal | null;
+  /** The tasks it added: accepted follow-ups, and tasks you added for its issues. */
+  tasks: string[];
+  /** The feature's tasks that aren't done yet. */
+  waiting_on: string[];
+  /** The feature's pull request, once a passing review opened it. */
+  pr: string | null;
+  next: { key: ReviewNextKey; text: string };
 }
 
 // --- eager mode (src/apm/core/eager.py) ---
@@ -277,7 +394,9 @@ export interface Automation {
 export interface ProjectSettings {
   features: FeatureSettings;
   automation: Automation;
-  defaults: { features: FeatureSettings; automation: Automation };
+  /** How many agents may work at once (`runner.max_concurrent`). */
+  runner: { max_concurrent: number };
+  defaults: { features: FeatureSettings; automation: Automation; runner: { max_concurrent: number } };
   /** Each feature's own settings, by its key in apm.yaml. `node` is null if the key names no node. */
   overrides: { key: string; node: string | null; values: Partial<FeatureSettings> }[];
   problems: string[];

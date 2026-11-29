@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
 from apm.core.config import read_config
 from apm.core.delivery import (
@@ -34,7 +34,7 @@ from apm.core.model import Delivery, NodeId, Status
 from apm.core.ops import attach_delivery, edit_body, set_status
 from apm.core.project import Project, code_repo, load_graph
 from apm.core.proposals import DECOMPOSITION_SCHEMA, Decomposition, ProposedChild, accept_proposal
-from apm.core.store import Proposal, Store
+from apm.core.store import FeatureReviewRecord, Proposal, Store
 
 AGENT = "apm-feature-reviewer"
 ACTOR = f"agent:{AGENT}"
@@ -69,12 +69,33 @@ class FeatureIssue(_Model):
     suggestion: str = ""
 
 
+class ReviewQuestion(_Model):
+    """Something only the user can settle: what the description leaves open, a gap to build or
+    leave out, or a check that can't be done by reading the code.
+    """
+
+    question: NonEmpty
+    why: str = ""
+    """What hangs on the answer: the verdict, a follow-up, a criterion."""
+    options: list[str] = Field(default_factory=list)
+    """Likely answers to pick from, if there are; the user can always write their own."""
+
+
+MAX_QUESTIONS = 5
+
+
 class FeatureReview(_Model):
     verdict: Literal["complete", "incomplete"]
     summary: str = ""
     criteria: list[CriterionCheck] = Field(default_factory=list)
     issues: list[FeatureIssue] = Field(default_factory=list)
     follow_ups: list[ProposedChild] = Field(default_factory=list)
+    questions: list[ReviewQuestion] = Field(default_factory=list)
+
+    @field_validator("questions")
+    @classmethod
+    def _at_most_five(cls, questions: list[ReviewQuestion]) -> list[ReviewQuestion]:
+        return questions[:MAX_QUESTIONS]  # a long list is cut, not refused: the rest still counts
 
     @property
     def complete(self) -> bool:
@@ -94,7 +115,7 @@ _CHILD = DECOMPOSITION_SCHEMA["properties"]["children"]["items"]
 FEATURE_REVIEW_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["verdict", "summary", "criteria", "issues", "follow_ups"],
+    "required": ["verdict", "summary", "criteria", "issues", "follow_ups", "questions"],
     "properties": {
         "verdict": {
             "type": "string",
@@ -144,6 +165,32 @@ FEATURE_REVIEW_SCHEMA: dict[str, Any] = {
             "description": "New tasks that would close the gaps, each small enough for one pull"
             " request. Empty when the feature is complete.",
             "items": _CHILD,
+        },
+        "questions": {
+            "type": "array",
+            "maxItems": MAX_QUESTIONS,
+            "description": "What only the user can settle: what the description leaves open,"
+            " whether a gap is to be built or left out, a check that can't be done by reading."
+            " Empty when there is nothing to ask.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["question", "why", "options"],
+                "properties": {
+                    "question": {"type": "string"},
+                    "why": {
+                        "type": "string",
+                        "description": "What hangs on the answer, in one sentence.",
+                    },
+                    "options": {
+                        "type": "array",
+                        "maxItems": 4,
+                        "items": {"type": "string"},
+                        "description": "Two to four likely answers, short; empty for an open"
+                        " question.",
+                    },
+                },
+            },
         },
     },
 }
@@ -414,6 +461,8 @@ class Recorded:
     """Pending follow-up proposals from earlier turns of the same review, now rejected."""
     accepted: tuple[NodeId, ...] = ()
     """The follow-up tasks created at once, with `automation.accept_follow_ups` on."""
+    record: FeatureReviewRecord | None = None
+    """The review as stored, for the UI's review card."""
 
 
 def record_review(
@@ -432,7 +481,9 @@ def record_review(
     `## Feature review` (replacing the last one), and turns the follow-ups into a proposal on
     `feature` (default: `node_id`), where accepting them adds tasks. A newer turn of the same
     review replaces its earlier, still pending, proposal. With `automation.accept_follow_ups` on,
-    the proposal is accepted at once and its tasks recorded as follow-ups in the store.
+    the proposal is accepted at once and its tasks recorded as follow-ups in the store; unless the
+    review asks you questions, as the answers may change what is to be built. The review itself is
+    stored too, for the review card.
     """
     where = feature or node_id
     body = read_body(project.apm_dir, node_id)
@@ -458,11 +509,21 @@ def record_review(
         ).model_dump(mode="json")
         proposal = store.create_proposal(node_id=where, data=data, run_id=run)
     accepted: tuple[NodeId, ...] = ()
-    if proposal is not None and read_config(project.apm_dir).automation.accept_follow_ups:
+    auto = read_config(project.apm_dir).automation.accept_follow_ups
+    if proposal is not None and auto and not review.questions:
         accepted = accept_proposal(project, store, proposal.id).created
         store.add_follow_ups(accepted, proposal.id)
         proposal = store.get_proposal(proposal.id)
-    return Recorded(review.complete, proposal, tuple(replaced), accepted)
+    record = store.add_feature_review(
+        node_id=node_id,
+        feature=where,
+        branch=branch,
+        sha=sha,
+        data={**review.model_dump(mode="json"), "complete": review.complete},
+        run_id=run,
+        proposal_id=proposal.id if proposal is not None else None,
+    )
+    return Recorded(review.complete, proposal, tuple(replaced), accepted, record)
 
 
 @dataclass(frozen=True, slots=True)
@@ -530,13 +591,25 @@ def conclude(
         set_status(project, step, Status.IN_PROGRESS, actor=ACTOR, run=run)
     if not read_config(project.apm_dir).automation.feature_pr:
         return Concluded(Status.IN_PROGRESS)
-    feature = graph[target.feature]
+    return Concluded(Status.IN_PROGRESS, pr=open_feature_pr(project, step, run=run))
+
+
+def open_feature_pr(project: Project, step: NodeId, *, run: str | None = None) -> PrOutcome:
+    """The feature branch's pull request into where the feature belongs, recorded on its review
+    step: opened if there is none, found if there is. Titled after the feature, with its
+    description and the review as the body.
+    """
+    graph = load_graph(project)
+    if not graph.is_review(step) or (feature := graph[step].parent) is None:
+        raise ReviewRefused("only a feature's review step has the feature's pull request")
+    delivery = graph[step].delivery
+    if delivery is None or not delivery.branch:
+        raise ReviewRefused("the feature has no passing review yet, so no branch to open it from")
     body = (
-        f"{read_body(project.apm_dir, target.feature).strip()}\n\n"
+        f"{read_body(project.apm_dir, feature).strip()}\n\n"
         f"{read_body(project.apm_dir, step).strip()}"
     )
-    outcome = ensure_pull_request(project, step, run=run, title=feature.title, body=body)
-    return Concluded(Status.IN_PROGRESS, pr=outcome)
+    return ensure_pull_request(project, step, run=run, title=graph[feature].title, body=body)
 
 
 _STATUS = {"met": "Met", "partial": "Partly", "missing": "Missing", "unverified": "Not checked"}
@@ -565,10 +638,16 @@ def render_section(
     if review.issues:
         lines += ["", "**Issues**", ""]
         lines += [f"- {_issue_line(issue)}" for issue in review.issues]
+    if review.questions:
+        lines += ["", "**Questions for you**", ""]
+        for question in review.questions:
+            options = f" ({' / '.join(question.options)})" if question.options else ""
+            lines.append(f"- {question.question.strip()}{options}")
+        lines += ["", "Answer them in the review card at the top of the feature's Details."]
     if review.follow_ups:
         count = len(review.follow_ups)
         tasks = "task" if count == 1 else "tasks"
-        lines += ["", f"{count} follow-up {tasks} proposed: accept them under Proposals."]
+        lines += ["", f"{count} follow-up {tasks} proposed."]
     return "\n".join(lines) + "\n"
 
 

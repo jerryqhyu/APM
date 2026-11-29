@@ -264,6 +264,8 @@ proposals(id PK, node_id, run_id, json, review, status, created, resolved)
 task_reviews(node_id, fingerprint, verdict, data, run_id, created)
                                               -- one row per task review (§7.7)
 follow_ups(node_id PK, proposal_id)           -- tasks a feature review's proposal created on its own
+feature_reviews(id PK, node_id, feature, run_id, branch, sha, data, proposal_id, answers, added,
+                created)                      -- every turn of a feature review, and your answers (§7.6)
 acceptances(proposal_id PK, children, created_nodes, accepted)
                                               -- what was accepted from a proposal (§7.10)
 reports(node_id, run_id, branch, path, sha, error, markdown, summary, detail, created)
@@ -589,15 +591,19 @@ The feature reviewer (`apm-feature-reviewer`, label **Review feature**) checks a
 {"verdict": "complete|incomplete", "summary": "…",
  "criteria": [{"criterion": "…", "status": "met|partial|missing|unverified", "evidence": "file:line, test, command"}],
  "issues": [{"severity": "blocker|major|minor", "problem": "…", "where": "…", "suggestion": "…"}],
- "follow_ups": [ /* children, in the decomposer's shape */ ]}
+ "follow_ups": [ /* children, in the decomposer's shape */ ],
+ "questions": [{"question": "…", "why": "what hangs on the answer", "options": ["…", "…"]}]}
 ```
+
+`questions` (at most five) are what only the user can settle: what the description leaves open, a gap to build or leave out, a criterion that can't be checked by reading.
 
 The plain code around it (`apm.core.feature_review`):
 
 - **What it reviews**: the feature branch recorded on the step, at its current tip on `origin`. A branch can be named instead (`apm run feature-reviewer <node> --branch`, or the run dialog). For a feature without a step (an older plan) APM works the branch out from the tasks' deliveries: the branch their PRs merged into, the top of their stack, or the default branch.
 - **Where**: a detached checkout of that commit in `.claude/worktrees/apm-review-<handle>`, replaced by the next review of the feature, so the agent reads the code as built and your checkout is never touched. Its first message names the branch, the commit, and every task with whether its work is in that commit.
 - **The verdict** is held to its own evidence: "complete" with a missing or partial criterion, or a blocker or major issue, is recorded as incomplete.
-- **Recording**: the verdict, a table of the criteria and the issues go into the **review step's** description under `## Feature review` (the feature's description, the spec, is untouched). Follow-ups become a proposal on the **feature**, so accepting them adds tasks that the step then waits on. A later turn of the same conversation replaces its earlier pending proposal.
+- **Recording**: the verdict, a table of the criteria and the issues go into the **review step's** description under `## Feature review` (the feature's description, the spec, is untouched). Follow-ups become a proposal on the **feature**, so accepting them adds tasks that the step then waits on. A later turn of the same conversation replaces its earlier pending proposal. The review as returned is also a `feature_reviews` row (§4), for the review card. While it has questions, its follow-ups are not accepted automatically: the answers may change them.
+- **The review card** (`apm.core.review_next`, `feature_review` on a node's details): the latest review of a feature's step, its follow-up tasks, and `next`, the one thing to do now (`waiting`, `start`, `reviewing`, `failed`, `answer`, `accept`, `build`, `rerun`, `merge`, `open_pr`, `done`), worked out from the review, the step's runs, its proposal and the plan. From it: `POST /api/nodes/{id}/feature-review/answers` records your answers, adds them to the feature's `## Decisions`, and sends them to the reviewer's conversation, which reviews again; `…/issues/{n}/task` adds a task to the feature for issue `n`, recorded as one of the review's follow-ups; `…/pr` opens the feature's PR when `automation.feature_pr` left it to you.
 - **After**: incomplete sends the step back to `todo`. Complete opens the feature branch's PR into its home (title: the feature's; body: the feature's description and the review) and leaves the step `in_progress` until reconcile sees it merge; if the reviewed branch already is the home, the step and feature are done at once. Once the PR is open, the same pipeline writes the **feature report** (§7.10), commits it to the feature branch, so the PR contains it, and links it from the PR's description; a report that fails never holds the PR back.
 
 ### 7.7 Task review and the automation loop
