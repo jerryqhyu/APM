@@ -676,14 +676,16 @@ def create_app(
 
     @app.get("/api/nodes/{node}/pr")
     def get_pr(node: str) -> dict[str, Any] | None:
-        """Where the node's pull request stands on GitHub, asked afresh if what is known is more
-        than half a minute old. Null if it has none, or GitHub can't be asked.
+        """Where the node's pull request stands on GitHub, asked afresh if what is known is older
+        than `automation.pr_check_interval_s`. Null if it has none, or GitHub can't be asked.
         """
         graph, node_id = locate(node)
         delivery = graph[node_id].delivery
         if delivery is None or not delivery.pr:
             return None
-        status = prs.get(delivery.pr, max_age=30.0)
+        status = prs.get(
+            delivery.pr, max_age=read_config(project.apm_dir).automation.pr_check_interval_s
+        )
         return asdict(status) if status is not None else None
 
     @app.get("/api/runs/{run_id}/session")

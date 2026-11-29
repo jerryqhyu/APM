@@ -36,8 +36,18 @@ class GhError(ApmError, RuntimeError):
 
 def gh(cwd: Path, args: Sequence[str], *, timeout: float = GH_TIMEOUT_S) -> str:
     """Runs `gh <args>` in `cwd` and returns its stdout. Raises `GhError` if it can't."""
+    result = run_gh(cwd, args, timeout=timeout)
+    if result.returncode != 0:
+        raise GhError(f"`gh {args[0]}` failed: {gh_failure(result)}")
+    return result.stdout
+
+
+def run_gh(
+    cwd: Path, args: Sequence[str], *, timeout: float = GH_TIMEOUT_S
+) -> subprocess.CompletedProcess[str]:
+    """Runs `gh <args>` in `cwd`, whatever it exits with. Raises `GhError` only if it can't run."""
     try:
-        result = subprocess.run(
+        return subprocess.run(
             ["gh", *args], cwd=cwd, capture_output=True, text=True, timeout=timeout, check=False
         )
     except FileNotFoundError:
@@ -46,12 +56,9 @@ def gh(cwd: Path, args: Sequence[str], *, timeout: float = GH_TIMEOUT_S) -> str:
         raise GhError(f"`gh {args[0]}` took longer than {timeout:g} s") from None
     except OSError as err:
         raise GhError(f"couldn't run `gh`: {err}") from None
-    if result.returncode != 0:
-        raise GhError(f"`gh {args[0]}` failed: {_gh_failure(result)}")
-    return result.stdout
 
 
-def _gh_failure(result: subprocess.CompletedProcess[str]) -> str:
+def gh_failure(result: subprocess.CompletedProcess[str]) -> str:
     """The most useful line of a failed `gh` call: GitHub's own message if it sent one."""
     try:
         reply = json.loads(result.stdout)

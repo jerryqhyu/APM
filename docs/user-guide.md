@@ -553,8 +553,9 @@ While `apm serve` is up it can take a feature from review to pull request on its
 | Key | Default | What it does |
 | --- | --- | --- |
 | `task_review` | `true` | Review a task when it is created or its title, kind or description changes, and review unreviewed To do tasks when `apm serve` starts. Turning it off stops only these automatic reviews: the Implement gate, the review state and the **Review task** button stay, so you review a task by hand before building it. |
-| `reconcile` | `true` | Reconcile, and retarget open pull requests, every `reconcile_interval_s` seconds. Every minute APM also asks GitHub how each pull request waiting for review stands (shown in Details), and reconciles at once when one merges, so its task turns **Done** without waiting. |
+| `reconcile` | `true` | Reconcile, and retarget open pull requests, every `reconcile_interval_s` seconds. A merge APM sees while watching pull requests (below) is reconciled at once, so its task turns **Done** without waiting. |
 | `reconcile_interval_s` | `300` | Seconds between those reconciles. Must be above 0. |
+| `pr_check_interval_s` | `10` | Seconds between looks at each pull request waiting for a merge: its reviews and checks show in **Details**, and a merge is reconciled at once. APM asks GitHub only for what changed since it last looked, and GitHub doesn't count an unchanged answer against its rate limit, so watching often costs nothing while nothing happens. In the Settings dialog: **Watch pull requests**. |
 | `feature_review` | `true` | Start a feature's review once its review step becomes Ready. |
 | `accept_follow_ups` | `true` | Accept the follow-up tasks a feature review proposes. |
 | `implement_follow_ups` | `true` | Build those follow-ups once their task review passes. Only follow-ups from a feature review are built automatically, never other tasks. |

@@ -13,11 +13,17 @@ It answers the REST calls APM makes:
   `-f body=<text>`, rewrites its description there.
 - `gh api repos/<o>/<r>/pulls/<n>/reviews` and `.../commits/<sha>/check-runs`: that pull request's
   `reviews` and `checks` as `FakeGh.add` (or `FakeGh.review`) put them in the file.
+- `gh api --include [-H "If-None-Match: <etag>"] ...`: the same answer after a status line and
+  an `Etag` header (a hash of the answer); `304 Not Modified` with no body, exiting 1 as `gh`
+  does, when the ETag sent is the answer's.
 - FAKE_GH=fail: every call fails the way GitHub refuses a pull request with no changes.
 
 Every call's arguments are appended to FAKE_GH_LOG as one JSON line.
 """
 
+import contextlib
+import hashlib
+import io
 import json
 import os
 import re
@@ -35,6 +41,40 @@ def main() -> int:
     args = sys.argv[1:]
     with Path(os.environ["FAKE_GH_LOG"]).open("a") as log:
         log.write(json.dumps(args) + "\n")
+    if args[:1] == ["api"] and "--include" in args:
+        return _with_headers(args)
+    return _answer(args)
+
+
+def _with_headers(args: list[str]) -> int:
+    """`gh api --include`: the answer after its headers, or 304 for the ETag it already has."""
+    rest, sent = [], None
+    while args:
+        arg = args.pop(0)
+        if arg == "-H":
+            name, _, value = args.pop(0).partition(":")
+            if name.strip().lower() == "if-none-match":
+                sent = value.strip()
+        elif arg != "--include":
+            rest.append(arg)
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        code = _answer(rest)
+    body = out.getvalue()
+    if code != 0:
+        print(f"HTTP/2.0 404 Not Found\r\n\r\n{body}", end="")
+        return code
+    etag = f'"{hashlib.sha256(body.encode()).hexdigest()[:16]}"'
+    if sent == etag:
+        print(f"HTTP/2.0 304 Not Modified\r\nEtag: {etag}\r\n\r\n", end="")
+        print("gh: HTTP 304", file=sys.stderr)
+        return 1
+    print(f"HTTP/2.0 200 OK\r\nContent-Type: application/json\r\nEtag: {etag}\r\n\r\n", end="")
+    print(body, end="")
+    return 0
+
+
+def _answer(args: list[str]) -> int:
     if os.environ.get("FAKE_GH") == "fail":
         refusal = {"message": "Validation Failed", "errors": [{"message": "No commits between"}]}
         print(json.dumps(refusal))
