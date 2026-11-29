@@ -152,6 +152,8 @@ Every change it makes is recorded in the plan's history with its name on it, so 
 
 ### Permissions
 
+**What Claude does** shows between what it says, kept short: each run of tool calls is one line, such as *Used 11 tools · Read 6 · Grep 4 · Bash · 1 failed*. Open it to see every call with its input, and why one failed. While Claude is working, the line says what it is doing now. The message box floats over the end of the conversation and grows with what you write, up to 40% of the window.
+
 The **Permissions** selector under the message box sets how much Claude may do without asking. It applies to the next message; a conversation keeps its setting until you change it.
 
 | Setting | What happens |
