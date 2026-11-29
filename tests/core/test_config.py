@@ -14,7 +14,6 @@ DEFAULT_RUNNER = {
     "agents": {},
 }
 DEFAULT_AUTOMATION = {
-    "task_review": True,
     "reconcile": True,
     "reconcile_interval_s": 300.0,
     "feature_review": True,
@@ -178,7 +177,6 @@ REPOS = "name: x\ncode: { repos: { a: { path: a } } }\n"
         (f"{REPOS}runner: {{ max_concurrent: '2' }}", r"runner\.max_concurrent: "),
         ("name: x\ncode: { repos: { a: { path: a, default: 'yes' } } }", r"default: "),
         (f"{REPOS}automation: {{ feature_prs: false }}", r"automation\.feature_prs: "),
-        (f"{REPOS}automation: {{ task_review: 'no' }}", r"automation\.task_review: "),
         (f"{REPOS}automation: {{ reconcile: 1 }}", r"automation\.reconcile: "),
         (
             f"{REPOS}automation: {{ reconcile_interval_s: 0 }}",
@@ -224,7 +222,6 @@ REPOS = "name: x\ncode: { repos: { a: { path: a } } }\n"
         "a quoted number",
         "a quoted boolean",
         "an unknown automation switch",
-        "a quoted automation switch",
         "a number for an automation switch",
         "a zero reconcile interval",
         "a quoted boolean for eager",
@@ -256,3 +253,10 @@ def test_read_config_reads_apm_yaml_or_reports_it_missing(tmp_path: Path) -> Non
         read_config(tmp_path)
     (tmp_path / "apm.yaml").write_text(MINIMAL)
     assert read_config(tmp_path).name == "x"
+
+
+def test_an_old_task_review_switch_loads_with_a_warning() -> None:
+    with pytest.warns(UserWarning, match=r"automation\.task_review is no longer used"):
+        config = parse_config(f"{MINIMAL}automation: {{ task_review: false, reconcile: false }}")
+    assert config.automation.reconcile is False
+    assert "task_review" not in config.automation.model_dump()

@@ -143,8 +143,8 @@ export function clearNodeSettings(id: string): Promise<NodeSettings> {
   return api<NodeSettings>(`/api/nodes/${id}/settings`, { method: "DELETE" });
 }
 
-/** Review all tasks: a task review on every To do task inside the feature. */
-export function reviewAllTasks(id: string): Promise<Batch> {
+/** Review plan: a task review on every To do task inside the feature that isn't green. */
+export function reviewPlan(id: string): Promise<Batch> {
   return api<Batch>(`/api/nodes/${id}/review-tasks`, { method: "POST", body: {} });
 }
 

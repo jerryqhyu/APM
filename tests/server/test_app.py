@@ -636,7 +636,7 @@ def test_node_detail_reports_the_task_review(client: TestClient, project: Projec
     assert detail["review"] == {"state": "running"}
 
     config = project.apm_dir / "apm.yaml"
-    config.write_text(config.read_text() + "automation:\n  task_review: false\n")
+    config.write_text(config.read_text() + "")
     detail = client.get(f"/api/nodes/{node}").json()
     assert detail["review"] == {"state": "running"}  # the review state stays when it is off
     assert "not been reviewed" in detail["implement_blocker"]  # and so does the gate

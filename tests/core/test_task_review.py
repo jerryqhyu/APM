@@ -5,8 +5,8 @@ from apm.core.config import ApmConfig
 from apm.core.graph import Graph
 from apm.core.model import Delivery, Kind, Node, Status
 from apm.core.store import ReviewVerdict, Store, TaskReview, content_fingerprint
-from apm.core.task_review import due_task_reviews, implement_blocker, ready_gates, review_gate
-from tests.core.build import A, B, C, D, E, F, G, node
+from apm.core.task_review import implement_blocker, ready_gates, review_gate
+from tests.core.build import A, B, C, D, E, F, node
 
 BODIES = {A: "feature", B: "task b", C: "task c"}
 
@@ -19,26 +19,6 @@ def review(store: Store, n: Node, verdict: ReviewVerdict) -> None:
     store.add_task_review(TaskReview(n.id, content_fingerprint(n, body(n.id)), verdict, {}))
 
 
-def test_only_todo_tasks_without_a_review_are_due(tmp_path: Path) -> None:
-    graph = Graph(
-        [
-            node(A),  # a feature: has children
-            node(B, parent=A),
-            node(C, parent=A),
-            node(D, parent=A, kind=Kind.REVIEW),
-            node(E, status=Status.IN_PROGRESS),
-            node(F, status=Status.DONE),
-            node(G, status=Status.DROPPED),
-        ]
-    )
-    store = Store(tmp_path)
-    assert due_task_reviews(graph, store, body) == [B, C]
-    review(store, graph[C], "pass")
-    assert due_task_reviews(graph, store, body) == [B]
-    review(store, graph[B], "too_big")
-    assert due_task_reviews(graph, store, body) == []
-
-
 def in_feature(task: Node) -> Graph:
     return Graph([node(A), task])
 
@@ -46,25 +26,14 @@ def in_feature(task: Node) -> Graph:
 def test_a_feature_not_broken_down_yet_is_not_reviewed_on_its_own(tmp_path: Path) -> None:
     store = Store(tmp_path)
     graph = Graph([node(A), node(B, parent=A), node(C)])  # C: a backlog feature, nothing inside
-    assert due_task_reviews(graph, store, body) == [B]
+    assert review_gate(graph, store, B, body) == "unreviewed"
     assert "not broken down" in (implement_blocker(graph, store, config(), C, body) or "")
     review(store, graph[C], "pass")  # a review started by hand opens the gate as for a task
     assert implement_blocker(graph, store, config(), C, body) is None
     assert implement_blocker(graph, store, config(), C, lambda _: "edited") is not None
 
 
-def test_one_error_is_retried_once_per_content(tmp_path: Path) -> None:
-    task = node(B, parent=A)
-    store = Store(tmp_path)
-    review(store, task, "error")
-    assert due_task_reviews(in_feature(task), store, body) == [B]
-    review(store, task, "error")
-    assert due_task_reviews(in_feature(task), store, body) == []
-    edited = replace(task, title="edited")
-    assert due_task_reviews(in_feature(edited), store, body) == [B]
-
-
-def test_content_changes_make_a_task_due_status_and_delivery_do_not(tmp_path: Path) -> None:
+def test_content_changes_make_a_pass_stale_status_and_delivery_do_not(tmp_path: Path) -> None:
     task = node(B, parent=A)
     store = Store(tmp_path)
     review(store, replace(task, status=Status.IN_PROGRESS), "pass")  # back to To do since
@@ -74,20 +43,14 @@ def test_content_changes_make_a_task_due_status_and_delivery_do_not(tmp_path: Pa
         replace(task, delivery=Delivery(repo="r", commits=("abc",), pr="https://pr")),
     ]
     for same in unchanged:
-        assert due_task_reviews(in_feature(same), store, body) == []
+        assert review_gate(in_feature(same), store, B, body) is None
     for changed in [replace(task, title="new title"), replace(task, kind=Kind.DECISION)]:
-        assert due_task_reviews(in_feature(changed), store, body) == [B]
-    assert due_task_reviews(in_feature(task), store, lambda _: "new description") == [B]
+        assert review_gate(in_feature(changed), store, B, body) == "unreviewed"
+    assert review_gate(in_feature(task), store, B, lambda _: "new description") == "unreviewed"
 
 
-def config(task_review: bool = True) -> ApmConfig:
-    return ApmConfig.model_validate(
-        {
-            "name": "p",
-            "code": {"repos": {"app": {"path": ".."}}},
-            "automation": {"task_review": task_review},
-        }
-    )
+def config() -> ApmConfig:
+    return ApmConfig.model_validate({"name": "p", "code": {"repos": {"app": {"path": ".."}}}})
 
 
 def test_implement_is_gated_on_a_passing_review_of_todo_tasks_only(tmp_path: Path) -> None:
@@ -101,17 +64,6 @@ def test_implement_is_gated_on_a_passing_review_of_todo_tasks_only(tmp_path: Pat
     review(store, graph[B], "pass")
     assert implement_blocker(graph, store, config(), B, body) is None
     assert implement_blocker(graph, store, config(), B, lambda _: "edited") is not None
-
-
-def test_implement_is_gated_the_same_when_task_review_is_off(tmp_path: Path) -> None:
-    store, off = Store(tmp_path), config(task_review=False)
-    graph = Graph([node(B)])
-    for verdict in [None, "unclear", "pass"]:
-        if verdict:
-            review(store, graph[B], verdict)
-        expected = implement_blocker(graph, store, config(), B, body)
-        assert implement_blocker(graph, store, off, B, body) == expected
-    assert implement_blocker(graph, store, off, B, lambda _: "edited") is not None
 
 
 def test_a_ready_task_without_a_passing_review_is_held_back(tmp_path: Path) -> None:

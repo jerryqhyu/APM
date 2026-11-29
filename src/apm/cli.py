@@ -269,7 +269,7 @@ def settings_set(
         list[str],
         typer.Argument(
             help="NAME=VALUE: eager=on, task_max_lines=80, report_detail=brief,"
-            " budget_usd=5, automation.task_review=off, runner.max_concurrent=12. VALUE default"
+            " budget_usd=5, automation.reconcile=off, runner.max_concurrent=12. VALUE default"
             " (or inherit) unsets it.",
         ),
     ],
@@ -307,7 +307,7 @@ def settings_clear(handle: str) -> None:
 
 
 def parse_setting(pair: str) -> tuple[str, str, bool | int | float | str | None]:
-    """`automation.task_review=off` as ("automation", "task_review", False). A name without a
+    """`automation.reconcile=off` as ("automation", "reconcile", False). A name without a
     section is a feature setting.
     """
     name, equals, raw = pair.partition("=")
@@ -783,12 +783,13 @@ def review_tasks(
     handle: Annotated[str, typer.Argument(help="The feature (or one task).")],
     mode: Mode = None,
 ) -> None:
-    """Review every To do task of a feature, nested features included, and follow the reviews
-    here. Up to runner.max_concurrent run at once; the rest start as those finish.
+    """Review plan: review every To do task of a feature that isn't green (nested features
+    included; tasks that pass are skipped), and follow the reviews here. Up to
+    runner.max_concurrent run at once; the rest start as those finish.
     """
-    from apm.runner.feature_runs import review_all_tasks
+    from apm.runner.feature_runs import review_plan
 
-    run_batch(handle, review_all_tasks, "nothing to review: it has no To do tasks", mode=mode)
+    run_batch(handle, review_plan, "nothing to review: it has no To do tasks", mode=mode)
 
 
 @cli(app, "implement")

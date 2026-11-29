@@ -76,15 +76,11 @@ export function FeatureControls({
         <span className="row-label">Tasks</span>
         <button
           onClick={() => void start("review")}
-          disabled={busy !== null || tasks.length === 0}
-          title={
-            tasks.length
-              ? `Claude reviews the size of every To do task inside, nested features included (${tasks.length}). Up to runner.max_concurrent at once; the rest wait their turn.`
-              : "No To do tasks inside"
-          }
+          disabled={busy !== null}
+          title={`Claude reviews every To do task inside that hasn't passed its review (of ${tasks.length}), nested features included; tasks that pass are skipped. Up to runner.max_concurrent at once; the rest wait their turn.`}
         >
           {busy === "review" && <Spinner />}
-          Review all tasks
+          Review plan
         </button>
         {confirming ? (
           <>
@@ -122,13 +118,21 @@ export function FeatureControls({
 }
 
 function BatchResult({ action, batch }: { action: Action; batch: Batch }) {
-  const what = action === "review" ? "Review all tasks" : "Implement all";
+  const what = action === "review" ? "Review plan" : "Implement all";
   const parts = [
     `started ${batch.started.length}`,
     batch.waiting.length > 0 && `waiting for room ${batch.waiting.length}`,
     batch.skipped.length > 0 && `skipped ${batch.skipped.length}`,
   ].filter(Boolean);
   const nothing = !batch.started.length && !batch.waiting.length && !batch.skipped.length;
+  const allPass = action === "review" && !nothing && batch.skipped.every((s) => s.reason === "already passes");
+  if (allPass && !batch.started.length && !batch.waiting.length) {
+    return (
+      <div className="batch-result" role="status">
+        <span>Review plan: every To do task already passes, so no review started.</span>
+      </div>
+    );
+  }
   return (
     <div className="batch-result" role="status">
       <span>

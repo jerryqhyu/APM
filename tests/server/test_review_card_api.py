@@ -34,8 +34,7 @@ def client(code_repo: CodeRepo, fake_claude: FakeClaude, fake_gh: FakeGh) -> Ite
     # Nothing on its own: the test starts every run.
     configure(
         code_repo.project,
-        "automation:\n  task_review: false\n  feature_review: false\n"
-        "  implement_follow_ups: false\n",
+        "automation:\n  feature_review: false\n  implement_follow_ups: false\n",
     )
     app = create_app(code_repo.project, TOKEN, static_dir=None)
     with TestClient(app, base_url=BASE, headers=AUTH) as test_client:

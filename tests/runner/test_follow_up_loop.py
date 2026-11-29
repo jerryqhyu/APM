@@ -1,5 +1,6 @@
 """The feature-review loop, end to end with a fake `claude`, real git and a fake `gh`: a review
-finds gaps, its follow-ups are accepted, reviewed, built and merged on their own, the review runs
+finds gaps, its follow-ups are accepted, reviewed once you press Review plan, then built and
+merged on their own, the review runs
 again and passes, and the feature's pull request into main is opened.
 """
 
@@ -14,6 +15,7 @@ from apm.core.ops import NewNode, attach_delivery, create_nodes, set_status
 from apm.core.project import Project, load_graph
 from apm.core.report import REPORTER
 from apm.runner.auto import IMPLEMENTER, TASK_REVIEWER, AutoQueue
+from apm.runner.feature_runs import review_plan
 from apm.runner.runner import FEATURE_REVIEWER, Runner
 from tests.conftest import CodeRepo, configure
 from tests.core.test_feature_review import built
@@ -52,8 +54,10 @@ async def test_gaps_are_followed_up_built_merged_and_reviewed_again(
     emulate_implementer(code_repo, harness.runner)
     queue = AutoQueue(harness.runner, debounce_s=0)
 
-    async def turn() -> list[tuple[str, NodeId]]:
+    async def turn(press_review_plan: bool = False) -> list[tuple[str, NodeId]]:
         before = {r.id for r in harness.store.list_runs()}
+        if press_review_plan:
+            review_plan(queue.manual, feature_node)
         queue.scan()
         queue.pump()
         await harness.settle()
@@ -71,7 +75,10 @@ async def test_gaps_are_followed_up_built_merged_and_reviewed_again(
     assert harness.store.list_proposals(status="pending") == []
 
     fake_claude.mode("")
-    assert await turn() == sorted([(TASK_REVIEWER, fix), (TASK_REVIEWER, report)])
+    assert await turn() == []  # follow-ups aren't reviewed on their own
+    assert await turn(press_review_plan=True) == sorted(
+        [(TASK_REVIEWER, fix), (TASK_REVIEWER, report)]
+    )
     assert await turn() == [(IMPLEMENTER, fix)]
     assert await turn() == [(IMPLEMENTER, report)]  # stacked on fix's unmerged branch
     assert await turn() == []
@@ -132,7 +139,7 @@ def test_only_a_passing_follow_up_is_queued_for_the_implementer(
     assert (IMPLEMENTER, fix) in started
     assert (IMPLEMENTER, other) not in started  # passing, but not a follow-up
     assert (IMPLEMENTER, unreviewed) not in started  # a follow-up with no passing review
-    assert (TASK_REVIEWER, unreviewed) in started
+    assert (TASK_REVIEWER, unreviewed) not in started  # nor is it reviewed on its own
 
 
 def test_implement_follow_ups_off_stops_only_the_implementer(
@@ -141,14 +148,11 @@ def test_implement_follow_ups_off_stops_only_the_implementer(
     configure(project, "automation:\n  implement_follow_ups: false\n")
     harness = Harness(project)
     _, fix = passing_follow_up(project, harness)
-    parent = load_graph(project)[fix].parent
-    (fresh,) = create_nodes(project, [NewNode(title="Fresh", parent=parent)]).created
     started = recording(harness, monkeypatch)
     queue = AutoQueue(harness.runner, debounce_s=0)
     queue.scan()
     queue.pump()
     assert (IMPLEMENTER, fix) not in started
-    assert (TASK_REVIEWER, fresh) in started  # task reviews go on
 
 
 async def test_accept_follow_ups_off_leaves_the_proposal_and_the_rest_runs(

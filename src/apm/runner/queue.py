@@ -1,4 +1,4 @@
-"""Runs you asked for (Review all tasks, Implement all) that wait their turn under
+"""Runs you asked for (Review plan, Implement all) that wait their turn under
 `runner.max_concurrent`, oldest first. Kept apart from `AutoQueue`: an entry is not debounced, and
 doesn't count as the automatic run of a version.
 """

@@ -1,8 +1,9 @@
 """The runs `apm serve` starts on its own. Automations push `(agent, node, version)` onto one
 `AutoQueue`; a changed version restarts that run's wait (debounce), and `pump` starts what is due
-within `runner.max_concurrent`. One version gets one automatic run per server (a task review is
-retried once, see `due_task_reviews`). It also reconciles every `reconcile_interval_s`, starts
-feature reviews when review steps become ready, builds accepted follow-ups and redoes eager builds.
+within `runner.max_concurrent`. One version gets one automatic run per server. It also reconciles
+every `reconcile_interval_s`, starts feature reviews when review steps become ready, builds
+accepted follow-ups and redoes eager builds. It never starts a task review: those run only when
+asked for (Review task, Review plan).
 """
 
 import asyncio
@@ -24,7 +25,6 @@ from apm.core.pr_status import PrStatuses, awaiting_merge
 from apm.core.project import load_graph
 from apm.core.reconcile import reconcile
 from apm.core.store import Run, Store, content_fingerprint
-from apm.core.task_review import due_task_reviews
 from apm.runner.queue import RunQueue
 from apm.runner.runner import FEATURE_REVIEWER, Runner, RunnerBusy
 
@@ -49,12 +49,10 @@ class AutoQueue:
     """(agent, node) → (version, when it may start)."""
     started: dict[tuple[str, NodeId], str] = field(default_factory=dict)
     """(agent, node) → the version last started."""
-    task_runs: dict[NodeId, str] = field(default_factory=dict)
-    """task → the run of its last automatic task review."""
     next_reconcile: float = 0.0
     """When the next periodic reconcile is due (0 = at once)."""
     manual: RunQueue = field(init=False)
-    """Runs asked for by hand (Review all tasks, Implement all) waiting for room. They go first."""
+    """Runs asked for by hand (Review plan, Implement all) waiting for room. They go first."""
     redos: dict[NodeId, RedoPlan] = field(default_factory=dict)
     """Eager features whose task PRs changed, as the last reconcile found them."""
     paused: dict[NodeId, float] = field(default_factory=dict)
@@ -90,7 +88,7 @@ class AutoQueue:
         return True
 
     def scan(self) -> None:
-        """Queues the task and feature reviews that are due and drops queued ones that no longer
+        """Queues the automatic runs that are due and drops queued ones that no longer
         are.
         """
         project = self.runner.project
@@ -98,10 +96,6 @@ class AutoQueue:
         config = read_config(project.apm_dir)
         automation = config.automation
         graph, body = load_graph(project), partial(read_body, project.apm_dir)
-        if automation.task_review:
-            self.forget_errored_task_reviews()
-            for node_id in due_task_reviews(graph, self.runner.store, body):
-                due[TASK_REVIEWER, node_id] = content_fingerprint(graph[node_id], body(node_id))
         if automation.feature_review:
             for step in due_feature_reviews(graph):
                 due[FEATURE_REVIEWER, step] = ",".join(sorted(graph.dependencies(step)))
@@ -123,14 +117,6 @@ class AutoQueue:
         for (agent, node_id), version in due.items():
             self.push(agent, node_id, version)
 
-    def forget_errored_task_reviews(self) -> None:
-        """Lets the store's error count decide whether a task review that errored runs again."""
-        for node_id, run_id in list(self.task_runs.items()):
-            latest = self.runner.store.latest_task_review(node_id)
-            if latest is not None and latest.run_id == run_id and latest.verdict == "error":
-                self.started.pop((TASK_REVIEWER, node_id), None)
-                del self.task_runs[node_id]
-
     def pump(self) -> None:
         """Starts the runs whose wait is over, oldest first, while there is room."""
         ripe = sorted((at, key, v) for key, (v, at) in self.queued.items() if at <= self.clock())
@@ -139,10 +125,8 @@ class AutoQueue:
             if self.runner.active() >= limit:
                 return
             try:
-                run = self._start(*key)
+                self._start(*key)
                 self.started[key] = version
-                if key[0] == TASK_REVIEWER and run is not None:  # None: a test's stand-in
-                    self.task_runs[key[1]] = run.id
             except RunnerBusy:  # its node is busy: try again later
                 continue
             except ApmError, KeyError:  # it no longer applies (e.g. the node is gone): drop it

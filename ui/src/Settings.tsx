@@ -61,11 +61,6 @@ function parseBudget(text: string): { value: number | null; error: string | null
 
 const AUTOMATION: { key: keyof Automation; label: string; hint: string }[] = [
   {
-    key: "task_review",
-    label: "Review tasks as they change",
-    hint: "Whenever a task inside a feature is created, or its title, kind or description changes, Claude checks that it is small and clear enough to build. A task can't be built until a review of what it says now passes.",
-  },
-  {
     key: "reconcile",
     label: "Reconcile",
     hint: "Marks work done once its pull request has merged, and points a stacked pull request at its new base once the one under it merges. It also runs at once when APM sees a pull request merge.",
@@ -98,7 +93,7 @@ const AUTOMATION: { key: keyof Automation; label: string; hint: string }[] = [
 ];
 
 const AGENTS_HINT =
-  "The most Claude runs working at the same time, of every kind: chats, task reviews, builds. Past it, Review all tasks, Implement all and automation wait their turn, and a run you start by hand is refused until one finishes.";
+  "The most Claude runs working at the same time, of every kind: chats, task reviews, builds. Past it, Review plan, Implement all and automation wait their turn, and a run you start by hand is refused until one finishes.";
 
 /** An on/off switch. */
 export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (on: boolean) => void; label: string; disabled?: boolean }) {

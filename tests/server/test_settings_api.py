@@ -22,7 +22,7 @@ from tests.server.test_app import AUTH, BASE, TOKEN
 def client(project: Project, fake_claude: FakeClaude) -> Iterator[TestClient]:
     # Only what a test starts runs: no automatic task reviews in between.
     config = project.apm_dir / "apm.yaml"
-    config.write_text(config.read_text() + "automation:\n  task_review: false\n")
+    config.write_text(config.read_text() + "")
     app = create_app(project, TOKEN, static_dir=None)
     with TestClient(app, base_url=BASE, headers=AUTH) as test_client:
         yield test_client
@@ -142,7 +142,7 @@ def test_an_override_for_a_deleted_node_shows_as_a_problem(
     assert "abcdef12 matches no node" in warnings[0]["message"]
 
 
-def test_review_all_tasks_starts_what_fits_and_the_server_starts_the_rest(
+def test_review_plan_starts_what_fits_and_the_server_starts_the_rest(
     client: TestClient, project: Project
 ) -> None:
     config = project.apm_dir / "apm.yaml"

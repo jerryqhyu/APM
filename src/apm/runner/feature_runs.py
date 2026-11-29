@@ -1,4 +1,4 @@
-"""Review all tasks and Implement all: one agent on every task of a feature at once.
+"""Review plan and Implement all: one agent on every task of a feature at once.
 
 Both cover the tasks inside a feature at any depth, nested features included, but not review
 steps. On a task they cover that one task. What may start goes through a `RunQueue`, so asking
@@ -19,7 +19,7 @@ from apm.core.model import NodeId, Status
 from apm.core.project import load_graph
 from apm.core.review_lock import under_review
 from apm.core.store import Run, Store
-from apm.core.task_review import implement_blocker
+from apm.core.task_review import implement_blocker, review_gate
 from apm.runner.agents import EAGER_BUILDER, check_mode
 from apm.runner.queue import Queued, RunQueue
 
@@ -43,15 +43,17 @@ class Batch:
     skipped: tuple[Skipped, ...] = ()
 
 
-def review_all_tasks(
+def review_plan(
     queue: RunQueue, node_id: NodeId, *, mode: str | None = None, message: str = ""
 ) -> Batch:
-    """Starts a task review on every To do task in the feature, skipping those already under
-    review. A task that has passed is reviewed again: that is how tasks are checked against a
-    task size limit that changed since.
+    """Review plan: starts a task review on every To do task in the feature that isn't green (no
+    review, stale, too_big, unclear or error), skipping those that pass and those already under
+    review.
     """
-    graph = load_graph(queue.runner.project)
-    tasks, skipped = reviewable(graph, node_id, partial(under_review, queue.runner.project.apm_dir))
+    project = queue.runner.project
+    graph, body = load_graph(project), partial(read_body, project.apm_dir)
+    green = partial(_passes, graph, queue.runner.store, body=body)
+    tasks, skipped = reviewable(graph, node_id, partial(under_review, project.apm_dir), green)
     items = [Queued(TASK_REVIEWER, task, message, mode) for task in tasks]
     return _submit(queue, items, skipped, mode=mode)
 
@@ -133,15 +135,20 @@ def tasks_in(graph: Graph, node_id: NodeId) -> list[NodeId]:
 
 
 def reviewable(
-    graph: Graph, node_id: NodeId, locked: Callable[[NodeId], bool]
+    graph: Graph,
+    node_id: NodeId,
+    locked: Callable[[NodeId], bool],
+    green: Callable[[NodeId], bool] = lambda _: False,
 ) -> tuple[list[NodeId], list[Skipped]]:
-    """The tasks Review all tasks starts, and those it skips. `locked` says whether a task is
-    under review.
+    """The tasks Review plan starts, and those it skips. `locked` says whether a task is under
+    review, `green` whether its review passed for its current content.
     """
     tasks: list[NodeId] = []
     skipped: list[Skipped] = []
     for task in tasks_in(graph, node_id):
-        if locked(task):
+        if green(task):
+            skipped.append(Skipped(task, "already passes"))
+        elif locked(task):
             skipped.append(Skipped(task, "already under review"))
         elif _under_dropped(graph, task):
             skipped.append(Skipped(task, "inside a dropped node"))
@@ -176,6 +183,10 @@ def implementable(
         else:
             tasks.append(task)
     return tasks, skipped
+
+
+def _passes(graph: Graph, store: Store, node_id: NodeId, body: Callable[[NodeId], str]) -> bool:
+    return review_gate(graph, store, node_id, body) is None
 
 
 def _under_dropped(graph: Graph, node_id: NodeId) -> bool:

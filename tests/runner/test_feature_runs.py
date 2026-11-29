@@ -1,4 +1,4 @@
-"""Review all tasks and Implement all: every task of a feature, within `max_concurrent`."""
+"""Review plan and Implement all: every task of a feature, within `max_concurrent`."""
 
 import asyncio
 
@@ -6,9 +6,17 @@ import pytest
 
 from apm.core.ids import handle
 from apm.core.model import NodeId, Status
-from apm.core.ops import NewNode, attach_delivery, create_nodes, delete_node, set_status
+from apm.core.ops import (
+    NewNode,
+    attach_delivery,
+    create_nodes,
+    delete_node,
+    set_status,
+    update_node,
+)
 from apm.core.project import Project, load_graph
 from apm.core.review_lock import take_review_lock
+from apm.core.store import ReviewVerdict
 from apm.runner.agents import RunRefused
 from apm.runner.auto import TASK_REVIEWER, AutoQueue
 from apm.runner.feature_runs import (
@@ -16,7 +24,7 @@ from apm.runner.feature_runs import (
     Batch,
     Skipped,
     implement_feature,
-    review_all_tasks,
+    review_plan,
     tasks_in,
 )
 from apm.runner.queue import Queued, RunQueue
@@ -78,16 +86,16 @@ def test_the_tasks_are_the_to_do_leaves_without_review_steps(
     assert tasks_in(graph, step) == []
 
 
-# --- Review all tasks ---
+# --- Review plan ---
 
 
-async def test_review_all_tasks_starts_what_fits_and_queues_the_rest(
+async def test_review_plan_starts_what_fits_and_queues_the_rest(
     project: Project, plan: dict[str, NodeId], fake_claude: FakeClaude
 ) -> None:
     configure(project, "runner:\n  max_concurrent: 1\n")
     harness = Harness(project)
     queue = RunQueue(harness.runner)
-    batch = review_all_tasks(queue, plan["feature"])
+    batch = review_plan(queue, plan["feature"])
     assert [r.node_id for r in batch.started] == [plan["first"]]
     assert batch.waiting == (plan["second"], plan["third"])
     assert batch.skipped == ()
@@ -98,28 +106,67 @@ async def test_review_all_tasks_starts_what_fits_and_queues_the_rest(
     assert all(not graph.is_review(r.node_id) for r in harness.store.list_runs())
 
 
-async def test_review_all_tasks_skips_tasks_under_review(
+async def test_review_plan_skips_tasks_under_review(
     project: Project, plan: dict[str, NodeId], fake_claude: FakeClaude
 ) -> None:
     take_review_lock(project.apm_dir, plan["second"], "someone-else")
     harness = Harness(project)
     queue = RunQueue(harness.runner)
-    batch = review_all_tasks(queue, plan["feature"])
+    batch = review_plan(queue, plan["feature"])
     assert batch.skipped == (Skipped(plan["second"], "already under review"),)
     assert sorted(r.node_id for r in batch.started) == sorted([plan["first"], plan["third"]])
     await finish(harness, queue)
     assert reviewed(harness) == sorted([plan["first"], plan["third"]])
 
 
-async def test_review_all_tasks_reviews_passed_tasks_again(
-    project: Project, plan: dict[str, NodeId], fake_claude: FakeClaude
+async def test_review_plan_reviews_only_the_tasks_that_arent_green(
+    project: Project, fake_claude: FakeClaude
 ) -> None:
+    feature = add(project, "Search")
+    passed, also_passed, stale, too_big, unreviewed = (
+        add(project, title, feature) for title in ("A", "B", "C", "D", "E")
+    )
     harness = Harness(project)
-    harness.review(plan["first"])
+    for task in (passed, also_passed, stale):
+        harness.review(task)
+    harness.review(too_big, "too_big")
+    update_node(project, stale, title="C, edited since its review")
     queue = RunQueue(harness.runner)
-    batch = review_all_tasks(queue, plan["first"])
-    assert [r.node_id for r in batch.started] == [plan["first"]]
+    batch = review_plan(queue, feature)
+    assert sorted(r.node_id for r in batch.started) == sorted([stale, too_big, unreviewed])
+    assert batch.skipped == (
+        Skipped(passed, "already passes"),
+        Skipped(also_passed, "already passes"),
+    )
     await finish(harness, queue)
+    assert reviewed(harness) == sorted([stale, too_big, unreviewed])
+
+
+@pytest.mark.parametrize("verdict", ["unclear", "error"])
+async def test_an_unclear_or_errored_task_is_reviewed_again(
+    project: Project, fake_claude: FakeClaude, verdict: ReviewVerdict
+) -> None:
+    feature = add(project, "Search")
+    task = add(project, "Parse", feature)
+    harness = Harness(project)
+    harness.review(task, verdict)
+    queue = RunQueue(harness.runner)
+    batch = review_plan(queue, feature)
+    assert [r.node_id for r in batch.started] == [task]
+    await finish(harness, queue)
+
+
+def test_review_plan_starts_none_when_every_task_passes(project: Project) -> None:
+    feature = add(project, "Search")
+    first, second = add(project, "Parse", feature), add(project, "Index", feature)
+    harness = Harness(project)
+    harness.review(first)
+    harness.review(second)
+    batch = review_plan(RunQueue(harness.runner), feature)
+    assert batch == Batch(
+        (), (), (Skipped(first, "already passes"), Skipped(second, "already passes"))
+    )
+    assert harness.store.list_runs() == []
 
 
 def test_a_bad_mode_is_refused_before_anything_starts(
@@ -127,7 +174,7 @@ def test_a_bad_mode_is_refused_before_anything_starts(
 ) -> None:
     harness = Harness(project)
     with pytest.raises(RunRefused, match="unknown permission mode"):
-        review_all_tasks(RunQueue(harness.runner), plan["feature"], mode="yolo")
+        review_plan(RunQueue(harness.runner), plan["feature"], mode="yolo")
     assert harness.store.list_runs() == []
 
 
@@ -179,7 +226,7 @@ async def test_a_queued_run_that_no_longer_applies_is_dropped_with_why(
     harness = Harness(project)
     fake_claude.mode("hang")
     queue = RunQueue(harness.runner)
-    batch = review_all_tasks(queue, feature)
+    batch = review_plan(queue, feature)
     assert batch.waiting == (second,)
     delete_node(project, second)
     await harness.runner.cancel(batch.started[0].id)
@@ -200,33 +247,15 @@ def test_a_run_waiting_already_is_not_queued_twice(project: Project) -> None:
     assert queue.waiting == [Queued(TASK_REVIEWER, "a"), Queued(IMPLEMENTER, "a")]
 
 
-async def test_runs_asked_for_by_hand_are_not_automatic_ones(
-    project: Project, fake_claude: FakeClaude
-) -> None:
-    task = add(project, "Parse", add(project, "Search"))
-    harness = Harness(project)
-    automation = AutoQueue(harness.runner, debounce_s=0)
-    automation.scan()
-    automation.pump()
-    await finish(harness, automation.manual)
-    assert len(harness.store.list_runs()) == 1  # the automatic review of this version
-    started = dict(automation.started)
-    batch = review_all_tasks(automation.manual, task)
-    assert [r.node_id for r in batch.started] == [task]  # it ran automatically: no matter
-    await finish(harness, automation.manual)
-    assert automation.started == started  # and this one isn't counted as automatic
-    assert len(harness.store.list_runs()) == 2
-
-
 async def test_the_automation_loop_starts_runs_waiting_for_room(
     project: Project, fake_claude: FakeClaude
 ) -> None:
-    configure(project, "runner:\n  max_concurrent: 1\nautomation:\n  task_review: false\n")
+    configure(project, "runner:\n  max_concurrent: 1\n")
     feature = add(project, "Search")
     first, second = add(project, "First", feature), add(project, "Second", feature)
     harness = Harness(project)
     automation = AutoQueue(harness.runner, debounce_s=0)
-    batch = review_all_tasks(automation.manual, feature)
+    batch = review_plan(automation.manual, feature)
     assert batch == Batch(batch.started, (second,), ())
     driver = asyncio.create_task(automation.drive(asyncio.Queue(), tick_s=0.01))
     for _ in range(1000):
