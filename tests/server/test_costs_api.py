@@ -38,3 +38,24 @@ def test_costs_sum_every_run_and_each_feature_is_its_live_cost(project: Project)
     frozen = read_costs(project.apm_dir)
     for feature in costs["by_feature"]:
         assert feature["total"] == live_cost(graph, store, frozen, feature["id"]).total
+
+
+def test_nodes_in_a_paused_feature_carry_its_budget_and_spend(project: Project) -> None:
+    (search, other) = create_nodes(
+        project, [NewNode(title="Search"), NewNode(title="Other")]
+    ).created
+    (index,) = create_nodes(project, [NewNode(title="Index", parent=search)]).created
+    run = Store(project.apm_dir).create_run(node_id=index, agent="apm-implementer")
+    Store(project.apm_dir).finish_run(run.id, "succeeded", cost_usd=5.4)
+
+    app = create_app(project, TOKEN, static_dir=None)
+    client = TestClient(app, base_url=BASE, headers=AUTH)  # no lifespan: no scan resets it
+    app.state.automation.paused[search] = 5.0
+    for node in (search, index):
+        budget = client.get(f"/api/nodes/{node}").json()["budget"]
+        assert budget["feature"]["id"] == search
+        assert (budget["budget_usd"], budget["spent_usd"]) == (5.0, 5.4)
+    assert client.get(f"/api/nodes/{other}").json()["budget"] is None
+
+    app.state.automation.paused.clear()  # the next scan found the budget raised or removed
+    assert client.get(f"/api/nodes/{index}").json()["budget"] is None

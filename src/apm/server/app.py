@@ -204,6 +204,7 @@ def create_app(
     app.state.store = store
     app.state.queue = queue
     app.state.hub = hub
+    app.state.automation = automation
 
     @app.middleware("http")
     async def guard(
@@ -265,7 +266,19 @@ def create_app(
             "settings": node_settings(config, graph, node_id),
             "eager": eager_view(store, config, graph, node_id),
             "cost": asdict(node_cost_view(project.apm_dir, graph, node_id)),
+            "budget": budget_view(graph, node_id),
         }
+
+    def budget_view(graph: Graph, node_id: NodeId) -> dict[str, Any] | None:
+        """The feature, at or above `node_id`, whose budget has paused automation: as of the
+        last scan, so raising or removing the budget clears it on the next one.
+        """
+        for feature in [node_id, *graph.ancestors(node_id)]:
+            if (budget := automation.paused.get(feature)) is not None:
+                spent = node_cost_view(project.apm_dir, graph, feature).total
+                feature_ref = node_ref(graph, feature)
+                return {"feature": feature_ref, "budget_usd": budget, "spent_usd": spent}
+        return None
 
     def batch_view(graph: Graph, batch: Batch) -> dict[str, Any]:
         return {
