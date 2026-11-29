@@ -29,7 +29,7 @@ import { NodeList } from "./NodeList";
 import { Spinner, StatePill } from "./ui";
 import { cx, isSplit, proposalSummary, stateOf } from "./util";
 
-const CARD = { width: 240, height: 100 };
+const CARD = { width: 256, height: 112 };
 const CHIP = { width: 176, height: 30 };
 
 /** Where a node's edges attach: the middle of its left side (in) and of its right side (out).
@@ -77,7 +77,7 @@ const PlanCard = memo(function PlanCard({ data }: NodeProps<Node<PlanData>>) {
         node.kind === "review" && "review-step",
         relation && `rel-${relation}`,
       )}
-      title={node.children ? "Double-click to open" : undefined}
+      title={node.children ? `${node.title}\nDouble-click to open` : node.title}
     >
       <Handle type="target" position={Position.Left} />
       <div className="card-top">
@@ -111,10 +111,10 @@ const PlanCard = memo(function PlanCard({ data }: NodeProps<Node<PlanData>>) {
           <div className="bar">
             <span style={{ width: `${percent}%` }} />
           </div>
-          <span>
+          <span className="card-count">
             {node.progress.done}/{node.progress.total}
+            <span className="open-hint">open ›</span>
           </span>
-          <span className="open-hint">open ›</span>
         </div>
       )}
       <Handle type="source" position={Position.Right} />

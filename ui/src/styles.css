@@ -1064,13 +1064,15 @@ main {
   opacity: 1;
 }
 
+/* A card is three rows: where it stands, its title (two lines at most), and its progress, at the
+   bottom. Sized so that two lines of title and the progress always fit (Canvas.tsx: CARD). */
 .card {
-  width: 240px;
-  height: 100px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 14px;
+  width: 256px;
+  height: 112px;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  row-gap: 7px;
+  padding: 11px 14px 12px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-left: 3px solid var(--c, var(--neutral));
@@ -1122,15 +1124,31 @@ main {
 }
 
 .card-title {
-  flex: none;
-  max-height: 2.6em;
-  margin-bottom: auto;
+  align-self: start;
+  font-size: 13.5px;
   font-weight: 600;
-  line-height: 1.3;
+  line-height: 1.32;
+  letter-spacing: -0.005em;
+  /* Lines of even length, no lone last word; past two lines, an ellipsis (the full title is the
+     card's tooltip). */
+  text-wrap: pretty;
+  overflow-wrap: break-word;
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
+}
+
+/* The handle and the state sit back: the title leads. */
+.card-top .handle {
+  font-size: 10.5px;
+  color: var(--fg-subtle);
+}
+
+.card-top .pill {
+  font-size: 11.5px;
+  line-height: 18px;
+  padding: 0 7px;
 }
 
 .kind {
@@ -1153,6 +1171,29 @@ main {
   color: var(--fg-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+.card-progress .bar {
+  height: 4px;
+  border-radius: 2px;
+}
+
+/* The count, and "open ›" in its place while the pointer is over the card: the bar keeps its
+   length either way. */
+.card-count {
+  position: relative;
+  flex: none;
+}
+
+.card-progress .open-hint {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  translate: 0 -50%;
+  padding-left: 6px;
+  white-space: nowrap;
+  color: var(--accent);
+  background: var(--bg);
 }
 
 .bar {
