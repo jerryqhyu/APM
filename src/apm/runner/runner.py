@@ -31,6 +31,7 @@ from apm.core.feature_review import (
     check_reviewable,
     conclude,
     find_target,
+    gap_line,
     prepare_worktree,
     record_review,
     review_subject,
@@ -497,8 +498,8 @@ class Runner:
         return self._conversation_event(run_id, "apm_review_target")
 
     async def _record_feature_review(self, run: Run, answer: dict[str, Any]) -> None:
-        """After every turn of a review: the verdict goes into the feature's description and the
-        follow-ups into a proposal, replacing what an earlier turn of this review proposed.
+        """After every turn of a review: the verdict goes into the review step's description.
+        The review never changes the plan: gaps too big to fix in it are named in the notice.
         """
         target = self._review_target_of(run.id)
         if target is None:
@@ -514,12 +515,6 @@ class Runner:
         except ReviewRefused as err:
             self._finish(run.id, "failed", error=str(err))
             return
-        conversation = self._conversation(run.id)
-        earlier = [
-            r.id
-            for r in self.store.list_runs(node_id=run.node_id, limit=500)
-            if r.id != run.id and r.agent == run.agent and self._conversation(r.id) == conversation
-        ]
         try:
             recorded = await asyncio.to_thread(
                 record_review,
@@ -530,14 +525,11 @@ class Runner:
                 branch=target["branch"],
                 sha=target["sha"],
                 run=run.id,
-                supersedes=earlier,
                 feature=target.get("feature"),
             )
         except Exception as err:  # the review itself is done: report, don't raise
             self._notice(run.id, "warning", f"APM couldn't record the review: {err}")
             return
-        for replaced in recorded.replaced:
-            self._emit({"type": "proposal.resolved", "id": replaced, "status": "rejected"})
         concluded = None
         try:
             concluded = await asyncio.to_thread(
@@ -568,13 +560,9 @@ class Runner:
                 f"**Incomplete**: {met} of {len(review.criteria)} criteria met on {where}. The"
                 " review card at the top of the feature's Details says what to do next."
             )
-            if recorded.accepted:
-                count = len(recorded.accepted)
-                text += f" APM added {count} follow-up task{'s' if count > 1 else ''} to it."
-            elif recorded.proposal is not None:
-                count = len(recorded.proposal.data.get("children", []))
-                waiting = "task waits" if count == 1 else "tasks wait"
-                text += f" {count} follow-up {waiting} for you there."
+            if review.oversized_gaps:
+                gaps = "; ".join(gap_line(gap) for gap in review.oversized_gaps)
+                text += f" Too big to fix in review: {gaps}. The feature goes back to planning."
             self._notice(run.id, "warning", text)
         if review.questions:
             count = len(review.questions)
@@ -584,8 +572,6 @@ class Runner:
                 "info",
                 f"The reviewer has {asks} for you: answer in the review card, or reply here.",
             )
-        if recorded.proposal is not None:
-            self._emit({"type": "proposal.created", "proposal": proposal_dict(recorded.proposal)})
         if recorded.complete and concluded is not None and not concluded.landed:
             pr_open = concluded.pr is not None and concluded.pr.pr is not None
             await self._report_after_review(run, target, pr_open=pr_open)

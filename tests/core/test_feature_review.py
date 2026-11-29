@@ -8,7 +8,9 @@ import pytest
 
 from apm.core.delivery import choose_base
 from apm.core.feature_review import (
+    FEATURE_REVIEW_SCHEMA,
     FeatureReview,
+    Gap,
     ReviewRefused,
     check_reviewable,
     conclude,
@@ -34,7 +36,7 @@ COMPLETE = {
     "summary": "All there.",
     "criteria": [{"criterion": "It exports", "status": "met", "evidence": "export.py:10"}],
     "issues": [],
-    "follow_ups": [],
+    "oversized_gaps": [],
 }
 GAPS = {
     "verdict": "incomplete",
@@ -46,16 +48,8 @@ GAPS = {
     "issues": [
         {"severity": "major", "problem": "No import", "where": "cli.py", "suggestion": "Add it"}
     ],
-    "follow_ups": [
-        {
-            "key": "i",
-            "title": "Import",
-            "kind": "work",
-            "intent": "Read it back.",
-            "acceptance": ["round trip"],
-            "depends_on_keys": [],
-            "depends_on_ids": [],
-        }
+    "oversized_gaps": [
+        {"problem": "No import at all", "where": "cli.py", "estimate_lines": 240},
     ],
 }
 
@@ -183,7 +177,7 @@ def test_the_section_is_a_table_and_replaces_only_itself() -> None:
     assert section.startswith("## Feature review\n\n**Incomplete** · `feature/x` at `abcdef1`")
     assert "| Missing | It imports \\| round trips | — |" in section
     assert "- **major**: No import (cli.py) Suggestion: Add it" in section
-    assert "1 follow-up task proposed" in section
+    assert "**Too big to fix in review**\n\n- No import at all (cli.py), ~240 lines" in section
 
     body = "## Intent\n\nShip it.\n\n## Feature review\n\nold\n\n## Notes\n\nKeep me.\n"
     updated = replace_section(body, "Feature review", "## Feature review\n\nnew\n")
@@ -193,76 +187,76 @@ def test_the_section_is_a_table_and_replaces_only_itself() -> None:
     )
 
 
-def test_recording_writes_the_step_and_proposes_follow_ups_on_the_feature(
+def test_the_schema_has_oversized_gaps_and_no_follow_ups() -> None:
+    props = FEATURE_REVIEW_SCHEMA["properties"]
+    assert "follow_ups" not in props
+    assert "follow_ups" not in FeatureReview.model_fields
+    assert "oversized_gaps" in FEATURE_REVIEW_SCHEMA["required"]
+    gap = props["oversized_gaps"]["items"]
+    assert set(gap["required"]) == {"problem", "where", "estimate_lines"}
+    review = parse_review(GAPS)
+    assert review.oversized_gaps == [
+        Gap(problem="No import at all", where="cli.py", estimate_lines=240)
+    ]
+    assert parse_review(review.model_dump(mode="json")) == review
+
+
+def test_an_oversized_gap_fails_a_review_that_says_complete() -> None:
+    gap = {"problem": "No import", "where": "", "estimate_lines": 300}
+    review = parse_review({**COMPLETE, "oversized_gaps": [gap]})
+    assert review.verdict == "complete"
+    assert not review.complete
+    section = render_section(review, branch="b", sha="0" * 40)
+    assert "**Incomplete**" in section
+    assert "- No import, ~300 lines" in section
+
+
+def snapshot(project: Project, skip: str) -> dict[str, tuple[object, ...]]:
+    graph = load_graph(project)
+    return {
+        n: (
+            graph[n].title,
+            graph[n].status,
+            graph[n].parent,
+            tuple(graph.children(n)),
+            None if n == skip else read_body(project.apm_dir, n),
+        )
+        for n in graph.nodes
+    }
+
+
+def test_recording_changes_only_the_step_s_section_and_proposes_nothing(
     project: Project,
 ) -> None:
-    accept_follow_ups(project, on=False)
     node, step, _ = feature(project, "Write")
     edit_body(project, node, "## Intent\n\nThe spec.\n")
+    edit_body(project, step, "## Intent\n\nReview it.\n")
     store = Store(project.apm_dir)
-    review = parse_review(GAPS)
+    before = snapshot(project, step)
 
     first = record_review(
-        project, store, step, review, branch="feature/x", sha="a" * 40, run="r1", feature=node
+        project, store, step, parse_review(GAPS), branch="feature/x", sha="a" * 40, feature=node
     )
-    assert not first.complete
-    assert first.proposal is not None
-    assert first.proposal.node_id == node  # accepting it adds tasks to the feature
-    assert [c["title"] for c in first.proposal.data["children"]] == ["Import"]
-    assert first.proposal.data["warnings"] == ["**major**: No import (cli.py) Suggestion: Add it"]
-    assert "## Feature review" in read_body(project.apm_dir, step)
-    assert read_body(project.apm_dir, node) == "## Intent\n\nThe spec.\n"  # the spec is untouched
+    assert first.complete is False
+    assert snapshot(project, step) == before
+    assert store.list_proposals() == []
+    body = read_body(project.apm_dir, step)
+    assert body.startswith("## Intent\n\nReview it.\n\n## Feature review")
+    assert "No import at all (cli.py), ~240 lines" in body
 
-    # A later turn of the same review replaces what the first one proposed.
-    second = record_review(
-        project,
-        store,
-        step,
-        review,
-        branch="feature/x",
-        sha="b" * 40,
-        run="r2",
-        supersedes=["r1"],
-        feature=node,
+    # A later turn replaces the section, and still proposes nothing.
+    record_review(
+        project, store, step, parse_review(GAPS), branch="feature/x", sha="b" * 40, feature=node
     )
-    assert second.replaced == (first.proposal.id,)
-    assert store.get_proposal(first.proposal.id).status == "rejected"
     assert read_body(project.apm_dir, step).count("## Feature review") == 1
     assert "`bbbbbbb`" in read_body(project.apm_dir, step)
+    assert snapshot(project, step) == before
+    assert store.list_proposals() == []
 
 
 def accept_follow_ups(project: Project, *, on: bool) -> None:
     config = project.apm_dir / "apm.yaml"
     config.write_text(config.read_text() + f"automation:\n  accept_follow_ups: {str(on).lower()}\n")
-
-
-def test_with_auto_accept_on_the_follow_ups_become_tasks_at_once(project: Project) -> None:
-    node, step, (write,) = feature(project, "Write")
-    store = Store(project.apm_dir)
-    recorded = record_review(
-        project, store, step, parse_review(GAPS), branch="feature/x", sha="a" * 40, feature=node
-    )
-    (task,) = recorded.accepted
-    graph = load_graph(project)
-    assert (graph[task].title, graph[task].parent) == ("Import", node)
-    assert recorded.proposal is not None
-    assert recorded.proposal.status == "accepted"
-    assert store.list_proposals(status="pending") == []
-    assert store.follow_ups() == {task}  # only the review's tasks count as follow-ups
-    assert write not in store.follow_ups()
-
-
-def test_with_auto_accept_off_the_proposal_waits(project: Project) -> None:
-    accept_follow_ups(project, on=False)
-    node, step, _ = feature(project, "Write")
-    store = Store(project.apm_dir)
-    recorded = record_review(
-        project, store, step, parse_review(GAPS), branch="feature/x", sha="a" * 40, feature=node
-    )
-    assert recorded.accepted == ()
-    assert recorded.proposal is not None
-    assert recorded.proposal.status == "pending"
-    assert store.follow_ups() == set()
 
 
 def test_gaps_send_the_step_back_to_do(code_repo: CodeRepo) -> None:

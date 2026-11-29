@@ -1,11 +1,11 @@
 """Reviewing a finished feature (plans.md §7.6): the plain code around the feature reviewer.
 `find_target` picks the branch and commit (the feature branch, recorded on the review step),
-`prepare_worktree` checks it out, `record_review` writes the verdict into the review step and turns
-gaps into follow-ups, and `conclude` opens the feature's pull request or sends the step back.
+`prepare_worktree` checks it out, `record_review` writes the verdict into the review step (a
+review never changes the plan), and `conclude` opens the feature's pull request or sends the step
+back.
 """
 
 import contextlib
-from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -33,8 +33,7 @@ from apm.core.ids import handle
 from apm.core.model import Delivery, NodeId, Status
 from apm.core.ops import attach_delivery, edit_body, set_status
 from apm.core.project import Project, code_repo, load_graph
-from apm.core.proposals import DECOMPOSITION_SCHEMA, Decomposition, ProposedChild, accept_proposal
-from apm.core.store import FeatureReviewRecord, Proposal, Store
+from apm.core.store import FeatureReviewRecord, Store
 
 AGENT = "apm-feature-reviewer"
 ACTOR = f"agent:{AGENT}"
@@ -81,6 +80,15 @@ class ReviewQuestion(_Model):
     """Likely answers to pick from, if there are; the user can always write their own."""
 
 
+class Gap(_Model):
+    """A gap the reviewer judged too big to fix inside the review: above the task size limit."""
+
+    problem: NonEmpty
+    where: str = ""
+    estimate_lines: int
+    """The real lines of code the reviewer estimates it needs."""
+
+
 MAX_QUESTIONS = 5
 
 
@@ -89,7 +97,7 @@ class FeatureReview(_Model):
     summary: str = ""
     criteria: list[CriterionCheck] = Field(default_factory=list)
     issues: list[FeatureIssue] = Field(default_factory=list)
-    follow_ups: list[ProposedChild] = Field(default_factory=list)
+    oversized_gaps: list[Gap] = Field(default_factory=list)
     questions: list[ReviewQuestion] = Field(default_factory=list)
 
     @field_validator("questions")
@@ -100,22 +108,22 @@ class FeatureReview(_Model):
     @property
     def complete(self) -> bool:
         """The verdict, held to its own evidence: no criterion missing or partly met, and no
-        blocker or major issue. A reviewer that says "complete" despite those is overruled.
+        blocker or major issue, and no gap too big to fix in review. A reviewer that says
+        "complete" despite those is overruled.
         """
         return (
             self.verdict == "complete"
             and all(c.status in ("met", "unverified") for c in self.criteria)
             and not any(i.severity in ("blocker", "major") for i in self.issues)
+            and not self.oversized_gaps
         )
 
-
-_CHILD = DECOMPOSITION_SCHEMA["properties"]["children"]["items"]
 
 # Written out by hand, like the other schemas: this is exactly what `claude --json-schema` gets.
 FEATURE_REVIEW_SCHEMA: dict[str, Any] = {
     "type": "object",
     "additionalProperties": False,
-    "required": ["verdict", "summary", "criteria", "issues", "follow_ups", "questions"],
+    "required": ["verdict", "summary", "criteria", "issues", "oversized_gaps", "questions"],
     "properties": {
         "verdict": {
             "type": "string",
@@ -160,11 +168,23 @@ FEATURE_REVIEW_SCHEMA: dict[str, Any] = {
                 },
             },
         },
-        "follow_ups": {
+        "oversized_gaps": {
             "type": "array",
-            "description": "New tasks that would close the gaps, each small enough for one pull"
-            " request. Empty when the feature is complete.",
-            "items": _CHILD,
+            "description": "Gaps estimated above the task size limit, left unfixed: each one"
+            " fails the review. Empty when there are none.",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["problem", "where", "estimate_lines"],
+                "properties": {
+                    "problem": {"type": "string"},
+                    "where": {"type": "string"},
+                    "estimate_lines": {
+                        "type": "integer",
+                        "description": "Estimated real lines of code to close it.",
+                    },
+                },
+            },
         },
         "questions": {
             "type": "array",
@@ -456,11 +476,6 @@ def prepare_worktree(project: Project, node_id: NodeId, target: Target) -> Path:
 @dataclass(frozen=True, slots=True)
 class Recorded:
     complete: bool
-    proposal: Proposal | None
-    replaced: tuple[str, ...]
-    """Pending follow-up proposals from earlier turns of the same review, now rejected."""
-    accepted: tuple[NodeId, ...] = ()
-    """The follow-up tasks created at once, with `automation.accept_follow_ups` on."""
     record: FeatureReviewRecord | None = None
     """The review as stored, for the UI's review card."""
 
@@ -474,56 +489,26 @@ def record_review(
     branch: str,
     sha: str,
     run: str | None = None,
-    supersedes: Iterable[str] = (),
     feature: NodeId | None = None,
 ) -> Recorded:
     """Writes the verdict into `node_id`'s description (the review step's), under
-    `## Feature review` (replacing the last one), and turns the follow-ups into a proposal on
-    `feature` (default: `node_id`), where accepting them adds tasks. A newer turn of the same
-    review replaces its earlier, still pending, proposal. With `automation.accept_follow_ups` on,
-    the proposal is accepted at once and its tasks recorded as follow-ups in the store; unless the
-    review asks you questions, as the answers may change what is to be built. The review itself is
-    stored too, for the review card.
+    `## Feature review` (replacing the last one), and stores the review for the review card.
+    Nothing else in the plan changes: gaps too big to fix in review are named, not proposed.
     """
-    where = feature or node_id
     body = read_body(project.apm_dir, node_id)
     section = render_section(review, branch=branch, sha=sha)
     updated = replace_section(body, SECTION, section)
     if updated != body:
         edit_body(project, node_id, updated, actor=ACTOR, run=run)
-
-    earlier = set(supersedes)
-    replaced = []
-    for pending in store.list_proposals(node_id=where, status="pending"):
-        if pending.run_id in earlier:
-            store.resolve_proposal(pending.id, "rejected")
-            replaced.append(pending.id)
-
-    proposal = None
-    if review.follow_ups:
-        data = Decomposition(
-            rationale=f"Follow-ups from the feature review of {branch} at {sha[:7]}."
-            + (f" {review.summary}" if review.summary else ""),
-            children=review.follow_ups,
-            warnings=[_issue_line(issue) for issue in review.issues],
-        ).model_dump(mode="json")
-        proposal = store.create_proposal(node_id=where, data=data, run_id=run)
-    accepted: tuple[NodeId, ...] = ()
-    auto = read_config(project.apm_dir).automation.accept_follow_ups
-    if proposal is not None and auto and not review.questions:
-        accepted = accept_proposal(project, store, proposal.id).created
-        store.add_follow_ups(accepted, proposal.id)
-        proposal = store.get_proposal(proposal.id)
     record = store.add_feature_review(
         node_id=node_id,
-        feature=where,
+        feature=feature or node_id,
         branch=branch,
         sha=sha,
         data={**review.model_dump(mode="json"), "complete": review.complete},
         run_id=run,
-        proposal_id=proposal.id if proposal is not None else None,
     )
-    return Recorded(review.complete, proposal, tuple(replaced), accepted, record)
+    return Recorded(review.complete, record)
 
 
 @dataclass(frozen=True, slots=True)
@@ -540,8 +525,7 @@ def conclude(
 ) -> Concluded:
     """Moves the review step on after a verdict.
 
-    - Incomplete: the step goes back to do; the follow-ups (if accepted) are new tasks it waits
-      on, and you run the review again once they're done.
+    - Incomplete: the step goes back to do, and the feature goes back to planning.
     - Complete: the feature branch gets its pull request into its home (the enclosing feature's
       branch, or the default branch), and the step stays in progress until it merges. If the
       reviewed branch already is that home, the step is done. With `automation.feature_pr` off,
@@ -625,7 +609,8 @@ def render_section(
     if review.verdict == "complete" and not review.complete:
         lines += [
             "",
-            "_The reviewer said complete, but a criterion isn't met or a major issue is open._",
+            "_The reviewer said complete, but a criterion isn't met, a major issue is open, or a"
+            " gap is too big to fix in review._",
         ]
     if review.summary:
         lines += ["", review.summary.strip()]
@@ -644,11 +629,15 @@ def render_section(
             options = f" ({' / '.join(question.options)})" if question.options else ""
             lines.append(f"- {question.question.strip()}{options}")
         lines += ["", "Answer them in the review card at the top of the feature's Details."]
-    if review.follow_ups:
-        count = len(review.follow_ups)
-        tasks = "task" if count == 1 else "tasks"
-        lines += ["", f"{count} follow-up {tasks} proposed."]
+    if review.oversized_gaps:
+        lines += ["", "**Too big to fix in review**", ""]
+        lines += [f"- {gap_line(gap)}" for gap in review.oversized_gaps]
     return "\n".join(lines) + "\n"
+
+
+def gap_line(gap: Gap) -> str:
+    where = f" ({gap.where.strip()})" if gap.where.strip() else ""
+    return f"{gap.problem.strip()}{where}, ~{gap.estimate_lines} lines"
 
 
 def _issue_line(issue: FeatureIssue) -> str:

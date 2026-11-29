@@ -58,7 +58,7 @@ def test_answer_the_reviewer_from_the_card(
     assert card["next"]["key"] == "answer"
     review = card["review"]
     assert [q["options"] for q in review["questions"]] == [["Stop", "Skip it"], []]
-    assert card["proposal"] is not None  # the follow-up waits for the answers
+    assert card["proposal"] is None  # a review never proposes tasks
     assert client.get(f"/api/nodes/{step}").json()["feature_review"] == card
 
     url = f"/api/nodes/{feature}/feature-review"
@@ -77,7 +77,7 @@ def test_answer_the_reviewer_from_the_card(
     card = card_when(client, feature, "merge")  # once APM has opened the pull request
     assert card["review"]["id"] != review["id"]
     assert (card["review"]["complete"], card["review"]["questions"]) == (True, [])
-    assert card["proposal"] is None  # the first turn's follow-up was replaced
+    assert card["proposal"] is None
     assert card["pr"] == "https://github.com/o/r/pull/7"
 
 
