@@ -172,6 +172,7 @@ automation:                  # what `apm serve` does on its own (§7.7); every s
   task_review: true
   reconcile: true
   reconcile_interval_s: 300
+  pr_check_interval_s: 10    # look at pull requests waiting for a merge (ETag-conditional: free when unchanged)
   feature_review: true
   accept_follow_ups: true
   implement_follow_ups: true
@@ -618,7 +619,7 @@ A task (a leaf that is not a review step) must fit in about five minutes of read
 **The automation loop** runs inside `apm serve`, each step behind its own `automation` switch (§3.4):
 
 1. `task_review`: creating a task or changing its title, kind or description, through any entry point, queues a review. A queue debounces bursts into one review of the final content. At startup, every `todo` task without a review for its current fingerprint is queued.
-2. `reconcile`: reconcile with retarget (§7.5) every `reconcile_interval_s` seconds.
+2. `reconcile`: reconcile with retarget (§7.5) every `reconcile_interval_s` seconds. Separately, every `pr_check_interval_s` (10 s) the loop asks GitHub how each pull request waiting for a merge stands, several at once and without holding up the rest of the loop, and reconciles at once when one merged. Each read sends the ETag of the last answer (`If-None-Match`), so an unchanged pull request is a 304 that GitHub doesn't count against its rate limit.
 3. `feature_review`: when a feature's review step becomes ready, its feature review (§7.6) starts.
 4. `accept_follow_ups`: the follow-ups an incomplete review proposes are accepted, and so task-reviewed.
 5. `implement_follow_ups`: those follow-ups (and only tasks created that way) are implemented once they pass, one PR each into the feature branch; once they merge, step 3 reviews the feature again.

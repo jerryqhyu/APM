@@ -9,6 +9,7 @@ import asyncio
 import contextlib
 import time
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from functools import partial
 from typing import Any
@@ -32,8 +33,8 @@ TASK_REVIEWER = "apm-task-reviewer"
 IMPLEMENTER = "apm-implementer"
 EAGER_REDO = "eager-redo"
 """The queue's name for an automatic redo of an eager feature (`apm.runner.eager`)."""
-PR_CHECK_S = 60.0
-"""How often pull requests waiting for a merge are looked at on GitHub."""
+PR_WORKERS = 8
+"""Pull requests asked about at once: one slow answer from GitHub doesn't hold up the rest."""
 DEBOUNCE_S = 3.0
 """How long a run waits after the last change to what it works on."""
 RESCAN_ON = ("graph.changed", "run.finished")
@@ -63,6 +64,8 @@ class AutoQueue:
     """Pull requests' state on GitHub, shared with the server. None: not watched."""
     next_pr_check: float = 0.0
     """When pull requests waiting for a merge are next looked at (0 = at once)."""
+    pr_check: asyncio.Future[bool] | None = None
+    """The look at pull requests under way, which `drive` doesn't wait for."""
 
     def __post_init__(self) -> None:
         self.manual = RunQueue(self.runner)
@@ -155,23 +158,36 @@ class AutoQueue:
         return self.runner.start(agent, node_id, critic=False)
 
     def check_prs(self) -> bool:
-        """Every `PR_CHECK_S`, asks GitHub how each pull request waiting for a merge stands, tells
-        the UI what changed, and makes the next reconcile due at once if one merged, so its task
-        is marked done without waiting for the periodic reconcile. True if one merged.
+        """Every `automation.pr_check_interval_s`, asks GitHub how each pull request waiting for a
+        merge stands (several at once), tells the UI what changed, and makes the next reconcile
+        due at once if one merged, so its task is marked done without waiting for the periodic
+        reconcile. True if one merged.
         """
         if self.prs is None or self.clock() < self.next_pr_check:
             return False
-        self.next_pr_check = self.clock() + PR_CHECK_S
+        prs = self.prs
+        interval = read_config(self.runner.project.apm_dir).automation.pr_check_interval_s
+        self.next_pr_check = self.clock() + interval
+        waiting = awaiting_merge(load_graph(self.runner.project))
+        before = {url: prs.known(url) for url in waiting.values()}
+        with ThreadPoolExecutor(max_workers=PR_WORKERS) as pool:
+            now = dict(
+                zip(
+                    waiting,
+                    pool.map(partial(prs.get, max_age=interval / 2), waiting.values()),
+                    strict=True,
+                )
+            )
         merged = False
-        for node_id, url in awaiting_merge(load_graph(self.runner.project)).items():
-            before = self.prs.known(url)
-            status = self.prs.get(url, max_age=PR_CHECK_S / 2)
-            if status is None or status == before:
+        for node_id, url in waiting.items():
+            status = now[node_id]
+            if status is None or status == before[url]:
                 continue
-            if before is None or (status.state, status.review, status.checks) != (
-                before.state,
-                before.review,
-                before.checks,
+            earlier = before[url]
+            if earlier is None or (status.state, status.review, status.checks) != (
+                earlier.state,
+                earlier.review,
+                earlier.checks,
             ):
                 self.runner.announce(
                     {"type": "pr.status", "node_id": node_id, "pr": asdict(status)}
@@ -181,12 +197,21 @@ class AutoQueue:
             self.next_reconcile = 0.0
         return merged
 
+    def _watch_prs(self) -> bool:
+        """`check_prs`, for the background: what goes wrong is tried again next time."""
+        try:
+            return self.check_prs()
+        except Exception:  # a broken apm.yaml or plan, say: it waits for a fix
+            return False
+
     async def drive(self, events: asyncio.Queue[dict[str, Any]], tick_s: float = 0.5) -> None:
         """Runs for the life of the server: scans at startup and on every plan change."""
         rescan = True
         while True:
             with contextlib.suppress(ApmError):  # a broken apm.yaml waits for its fix
-                await asyncio.to_thread(self.check_prs)
+                # GitHub is asked in the background: a slow answer never holds up the rest.
+                if self.pr_check is None or self.pr_check.done():
+                    self.pr_check = asyncio.ensure_future(asyncio.to_thread(self._watch_prs))
                 if await asyncio.to_thread(self.reconcile):
                     rescan = True
                 if rescan:

@@ -97,6 +97,9 @@ const AUTOMATION: { key: keyof Automation; label: string; hint: string }[] = [
   },
 ];
 
+const WATCH_HINT =
+  "How often APM asks GitHub where each pull request waiting for a merge stands. Its reviews and checks show in Details, and once it merges its task is marked done at once. A pull request that hasn't changed costs nothing against GitHub's rate limit.";
+
 const AGENTS_HINT =
   "The most Claude runs working at the same time, of every kind: chats, task reviews, builds. Past it, Review all tasks, Implement all and automation wait their turn, and a run you start by hand is refused until one finishes.";
 
@@ -180,6 +183,7 @@ export function SettingsDialog({
   const dollars = parseBudget(budget);
   const most = Number(agents);
   const agentsError = !Number.isInteger(most) || most < 1 ? "A whole number, 1 or more." : null;
+  const watchError = automation && !(automation.pr_check_interval_s > 0) ? "A number of seconds above 0." : null;
   const featureChange = saved && features ? changed(saved.features, { ...features, task_max_lines: lines, budget_usd: dollars.value }) : {};
   const automationChange = saved && automation ? changed(saved.automation, automation) : {};
   const runnerChange = saved && most !== saved.runner.max_concurrent ? { max_concurrent: most } : {};
@@ -209,7 +213,11 @@ export function SettingsDialog({
         <>
           {error && <span className="form-error">{error}</span>}
           <button onClick={onClose}>Cancel</button>
-          <button className="primary" disabled={busy || !dirty || !!limitError || !!agentsError || !!dollars.error} onClick={() => void save()}>
+          <button
+            className="primary"
+            disabled={busy || !dirty || !!limitError || !!agentsError || !!dollars.error || !!watchError}
+            onClick={() => void save()}
+          >
             Save
           </button>
         </>
@@ -285,6 +293,20 @@ export function SettingsDialog({
             <p className="hint">
               What <code>apm serve</code> does on its own, within the agents at once above.
             </p>
+            <Option label="Watch pull requests" hint={WATCH_HINT} error={watchError}>
+              <span className="row">
+                every
+                <input
+                  className="number"
+                  type="number"
+                  min={1}
+                  value={automation.pr_check_interval_s}
+                  aria-label="Seconds between looks at pull requests"
+                  onChange={(e) => setAutomation({ ...automation, pr_check_interval_s: Number(e.target.value) })}
+                />
+                s
+              </span>
+            </Option>
             {AUTOMATION.map(({ key, label, hint }) => (
               <Option key={key} label={label} hint={hint} name={key}>
                 <span className="row">

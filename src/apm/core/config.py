@@ -154,6 +154,10 @@ class AutomationConfig(_Model):
     reconcile: bool = True
     """Reconcile (and retarget open PRs) every `reconcile_interval_s` seconds."""
     reconcile_interval_s: Positive = 300.0
+    pr_check_interval_s: Positive = 10.0
+    """How often to ask GitHub how each pull request waiting for a merge stands: its reviews and
+    checks show in Details, and a merge is reconciled at once. An unchanged pull request costs
+    nothing against GitHub's rate limit (see `apm.core.pr_status`)."""
     feature_review: bool = True
     """Start a feature's review once its review step becomes ready."""
     accept_follow_ups: bool = True

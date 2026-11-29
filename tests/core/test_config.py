@@ -17,6 +17,7 @@ DEFAULT_AUTOMATION = {
     "task_review": True,
     "reconcile": True,
     "reconcile_interval_s": 300.0,
+    "pr_check_interval_s": 10.0,
     "feature_review": True,
     "accept_follow_ups": True,
     "implement_follow_ups": True,

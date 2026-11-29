@@ -4,7 +4,7 @@ from pathlib import Path
 
 from apm.core.model import Status
 from apm.core.ops import NewNode, attach_delivery, create_nodes, set_status
-from apm.core.pr_status import PrStatuses, awaiting_merge, read_pr_status
+from apm.core.pr_status import PrStatuses, awaiting_merge, read_pr_status, split_response
 from apm.core.project import Project, load_graph
 from tests.fake_gh import FakeGh
 
@@ -76,3 +76,49 @@ def test_only_delivered_work_in_progress_waits_for_a_merge(project: Project) -> 
     attach_delivery(project, branch_only, branch="b")
     assert awaiting_merge(load_graph(project)) == {with_pr: "https://github.com/o/r/pull/5"}
     assert todo not in awaiting_merge(load_graph(project))
+
+
+def test_unchanged_pull_requests_are_asked_about_for_free(fake_gh: FakeGh, tmp_path: Path) -> None:
+    url = fake_gh.add(6)
+    fake_gh.review(6, reviews=[COMMENTED], checks=[RUNNING])
+    now = [100.0]
+    statuses = PrStatuses(tmp_path, clock=lambda: now[0])
+    first = statuses.get(url)
+    assert first is not None
+    assert (first.state, first.checks, statuses.unchanged) == ("open", "running", 0)
+    asked = len(fake_gh.calls)
+    assert all("--include" in call for call in fake_gh.calls[-3:])
+
+    now[0] += 60
+    again = statuses.get(url)
+    # The pull request, its reviews and its checks: each sent the ETag GitHub gave last time, and
+    # each came back 304 Not Modified, which GitHub doesn't count against its rate limit.
+    sent = fake_gh.calls[asked:]
+    assert len(sent) == 3
+    assert all(call[call.index("-H") + 1].startswith("If-None-Match: ") for call in sent)
+    assert statuses.unchanged == 3
+    assert again is not None
+    assert (again.state, again.review, again.checks) == ("open", "waiting", "running")
+    assert again.checked == 160.0  # asked afresh, even if nothing changed
+
+    fake_gh.review(6, reviews=[APPROVED], checks=[PASSED])  # reviews and checks change
+    now[0] += 60
+    changed = statuses.get(url)
+    assert changed is not None
+    assert (changed.review, changed.checks) == ("approved", "passing")
+    assert statuses.unchanged == 3  # all three changed: a review changes the pull request too
+
+
+def test_split_response() -> None:
+    ok = 'HTTP/2.0 200 OK\r\nEtag: "abc"\r\nContent-Type: application/json\r\n\r\n{"a": 1}'
+    assert split_response(ok) == (
+        200,
+        {"etag": '"abc"', "content-type": "application/json"},
+        '{"a": 1}',
+    )
+    assert split_response('HTTP/1.1 304 Not Modified\r\nEtag: "abc"\r\n\r\n') == (
+        304,
+        {"etag": '"abc"'},
+        "",
+    )
+    assert split_response('{"a": 1}') == (None, {}, '{"a": 1}')  # no headers: all body

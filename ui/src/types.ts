@@ -384,6 +384,8 @@ export interface Automation {
   task_review: boolean;
   reconcile: boolean;
   reconcile_interval_s: number;
+  /** Seconds between looks at each pull request waiting for a merge. */
+  pr_check_interval_s: number;
   feature_review: boolean;
   accept_follow_ups: boolean;
   implement_follow_ups: boolean;
