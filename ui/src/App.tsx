@@ -14,6 +14,7 @@ import {
 } from "./api";
 import { Canvas, type View } from "./Canvas";
 import { Chat } from "./Chat";
+import { CostsPanel } from "./Costs";
 import { type DetailActions, NodeDetails, PlanSummary } from "./Details";
 import { AddNodeDialog, DeleteDialog, ExportDialog, MergeDialog, PickNodeDialog, RunAgentDialog } from "./Dialogs";
 import { Grip, type Nav, SidebarIcon, navState, navigate, setHashParam, startNav, useStoredNumber } from "./layout-chrome";
@@ -45,7 +46,7 @@ type Dialog =
   | { kind: "export" }
   | { kind: "settings" };
 
-type Tab = "chat" | "details";
+type Tab = "chat" | "details" | "costs";
 
 function hashParams(): URLSearchParams {
   return new URLSearchParams(window.location.hash.replace(/^#/, ""));
@@ -554,6 +555,9 @@ export function App() {
               Chat
               <span className="tab-sub">{chatNode ? chatNode.title : "whole plan"}</span>
             </button>
+            <button role="tab" aria-selected={tab === "costs"} className={cx("tab", tab === "costs" && "active")} onClick={() => setTab("costs")}>
+              Costs
+            </button>
           </div>
           <ActionsMenu
             selected={selectedNodes}
@@ -575,6 +579,15 @@ export function App() {
             onChanged={() => void refresh().catch(fail)}
             onShown={(threadId) => setHashParam("chat", threadId)}
             titleOf={(id) => byId.get(id)?.title}
+          />
+        </div>
+        <div className={cx("tab-panel", "scroll", tab !== "costs" && "hidden")}>
+          <CostsPanel
+            shown={tab === "costs"}
+            onSelect={(id) => {
+              goTo(id);
+              setTab("details");
+            }}
           />
         </div>
         <div className={cx("tab-panel", "scroll", tab !== "details" && "hidden")}>

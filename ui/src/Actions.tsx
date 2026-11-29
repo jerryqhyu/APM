@@ -159,6 +159,17 @@ export function Actions({ selected, running, handlers, lookup, detail, nodes, he
         )}
       </div>
 
+      {mine?.budget && (
+        <div className="callout warn">
+          {`Automation paused: ${mine.budget.feature.title} reached its $${mine.budget.budget_usd.toFixed(2)} budget ` +
+            `($${mine.budget.spent_usd.toFixed(2)} spent). Runs you start still work. Raise or remove the budget in `}
+          <button className="link" onClick={handlers.openSettings}>
+            Settings
+          </button>
+          .
+        </div>
+      )}
+
       {selected.length === 0 && (
         <div className="action-row">
           <button onClick={() => handlers.add(null)}>Add node</button>

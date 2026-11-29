@@ -23,6 +23,7 @@ from apm.core.archive import SUFFIX, export_archive
 from apm.core.config import ApmConfig, read_config
 from apm.core.config_edit import Scalar
 from apm.core.conversations import related_runs, session_of
+from apm.core.costs import node_cost_view, plan_costs, read_costs
 from apm.core.eager import eager_view
 from apm.core.errors import ApmError
 from apm.core.feature_review import AGENT as FEATURE_REVIEWER
@@ -229,6 +230,7 @@ def create_app(
     app.state.store = store
     app.state.queue = queue
     app.state.hub = hub
+    app.state.automation = automation
 
     @app.middleware("http")
     async def guard(
@@ -307,8 +309,21 @@ def create_app(
             ],
             "settings": node_settings(config, graph, node_id),
             "eager": eager_view(store, config, graph, node_id),
+            "cost": asdict(node_cost_view(project.apm_dir, graph, node_id)),
+            "budget": budget_view(graph, node_id),
             "feature_review": review_card(project, store, graph, node_id),
         }
+
+    def budget_view(graph: Graph, node_id: NodeId) -> dict[str, Any] | None:
+        """The feature, at or above `node_id`, whose budget has paused automation: as of the
+        last scan, so raising or removing the budget clears it on the next one.
+        """
+        for feature in [node_id, *graph.ancestors(node_id)]:
+            if (budget := automation.paused.get(feature)) is not None:
+                spent = node_cost_view(project.apm_dir, graph, feature).total
+                feature_ref = node_ref(graph, feature)
+                return {"feature": feature_ref, "budget_usd": budget, "spent_usd": spent}
+        return None
 
     def batch_view(graph: Graph, batch: Batch) -> dict[str, Any]:
         return {
@@ -621,6 +636,21 @@ def create_app(
         return asdict(await runner.eager.redo(node_id, body.message, mode=body.mode))
 
     # --- runs: one turn of an agent ---
+
+    @app.get("/api/costs")
+    def get_costs() -> dict[str, Any]:
+        """The whole plan's cost: the total, per feature (most costly first), per agent, per day."""
+        graph = load_graph(project)
+        costs = plan_costs(graph, store, read_costs(project.apm_dir))
+        return {
+            "total": costs.total,
+            "by_feature": [
+                {"id": f, "handle": graph.handles[f], "title": graph[f].title, "total": total}
+                for f, total in costs.by_feature.items()
+            ],
+            "by_agent": costs.by_agent,
+            "by_day": [{"day": day, "total": total} for day, total in costs.by_day.items()],
+        }
 
     @app.get("/api/runs")
     def list_runs(

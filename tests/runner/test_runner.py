@@ -222,6 +222,17 @@ async def test_a_failed_run_records_why_and_makes_no_proposal(
     assert harness.events[-1]["run"]["status"] == "failed"
 
 
+@pytest.mark.parametrize("mode", ["no-answer", "bad-proposal"])
+async def test_a_run_refused_after_it_ended_keeps_its_cost(
+    harness: Harness, node: str, fake_claude: FakeClaude, mode: str
+) -> None:
+    fake_claude.mode(mode)
+    run = harness.runner.start("apm-decomposer", node)
+    await harness.runner.wait(run.id)
+    finished = harness.store.get_run(run.id)
+    assert (finished.status, finished.cost_usd) == ("failed", 0.25)
+
+
 async def test_a_missing_claude_is_reported(
     harness: Harness, node: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

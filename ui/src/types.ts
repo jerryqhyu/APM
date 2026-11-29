@@ -206,6 +206,10 @@ export interface NodeDetail extends NodeView {
   settings: NodeSettings;
   /** A feature's eager build, or a task's place in one; null when eager mode doesn't apply. */
   eager: EagerFeature | EagerTaskInfo | null;
+  /** What its runs have cost, its children's included; frozen once its work merged. */
+  cost: { total: number; by_agent: Record<string, number>; frozen: boolean; merged: string | null };
+  /** The feature at or above it whose budget has paused automation, as of the last scan. */
+  budget: { feature: NodeRef; budget_usd: number; spent_usd: number } | null;
   /** On a feature with a review step, and on the step: its review and what to do next. */
   feature_review: FeatureReviewCard | null;
 }
@@ -355,6 +359,8 @@ export interface FeatureSettings {
   task_max_lines: number;
   report: boolean;
   report_detail: ReportDetail;
+  /** Dollars: automation pauses for a feature once its cost reaches it. Null: no budget. */
+  budget_usd: number | null;
 }
 
 export type SettingName = keyof FeatureSettings;
@@ -394,6 +400,15 @@ export interface ProjectSettings {
   /** Each feature's own settings, by its key in apm.yaml. `node` is null if the key names no node. */
   overrides: { key: string; node: string | null; values: Partial<FeatureSettings> }[];
   problems: string[];
+}
+
+/** The whole plan's cost in USD, from GET /api/costs. Features come most costly first. */
+export interface PlanCosts {
+  total: number;
+  by_feature: { id: string; handle: string; title: string; total: number }[];
+  by_agent: Record<string, number>;
+  /** By local day (YYYY-MM-DD), ascending. */
+  by_day: { day: string; total: number }[];
 }
 
 /** A change to settings: null puts one back to its default, or (for a feature) inherits it again. */
