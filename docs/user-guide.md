@@ -78,6 +78,8 @@ That is the whole loop: talk, shape the plan, build a piece, repeat.
 | **Ready** | To do, and nothing it needs is unfinished. You can start it. |
 | **Ready · stacked on #20** | To do, and what it needs is built and pushed but not merged yet. You can start it now: it builds on that work's branch. It becomes plain **Ready** once that merges. |
 | **Blocked** | To do, but something it needs isn't done yet, and isn't pushed either. A node inside a blocked node is blocked too. |
+| **Not reviewed** | To do, and nothing it needs is unfinished, but it has no passing task review of what it says now: never reviewed, changed since, or its last review failed (**Too big** and **Unclear** say which way). It can't be built yet, so it isn't Ready, isn't counted as ready anywhere, and Implement waits. Press **Review task**, or **Review tasks** on its feature. A top-level node with nothing inside it says **Not broken down** instead. |
+| **Pending PR review** | In progress, and its work is delivered: its branch is pushed, usually with a pull request. It waits for you to review and merge. Once the pull request merges, APM marks it **Done**. |
 | **2/5** on a node | Two of the five leaves inside it are done. The review step counts, so a feature reaches 5/5 only once it has been reviewed and has landed. |
 
 **Handle.** The short code on each node, like `1c0b9a44`. Use it to name a node in the terminal or to Claude.
@@ -86,8 +88,11 @@ That is the whole loop: talk, shape the plan, build a piece, repeat.
 
 ## The screen
 
-**Top bar.** The project name, a search box (press `/`), and counters that open a list when clicked:
+Three rounded panels: the outline on the left, the plan in the middle, and the conversation on the right. Drag the gap between two panels to make one wider, or focus it and press ← →. Double-click a gap to go back to the default width. Press the sidebar button at the top left to hide the outline, and again to bring it back. APM remembers the widths, and whether the outline is shown, in this browser.
 
+**Top bar.** The sidebar button, the project name, a search box (press `/`), and buttons that open a list when clicked:
+
+- **Conversations**: every conversation in the plan, newest first, whatever it is about. Pick one to open it in the Chat tab.
 - **Needs you**: Claude is waiting for an answer from you.
 - **Ready**: what can be started now.
 - **Proposals**: breakdowns waiting for your decision.
@@ -98,10 +103,12 @@ On the far right you can switch between a **Light**, **Dark** or **Auto** theme.
 
 **Contents** (left). The whole plan as a tree. Click a node to go to it.
 
-**Graph** (middle). One level of the plan: the nodes inside the node you are in. The path at the top shows where you are; click **All** to go back to the top.
+**Graph** (middle). One level of the plan: the nodes inside the node you are in. The path at the top shows where you are; click **All** to go back to the top. **‹** and **›** next to it go back and forward through the levels you visited, like a browser; your browser's own Back does the same. Picking a node on the same level isn't a step, so Back always takes you to the level you came from.
 
 - **Click** a node to select it. **Shift-click** (or ⌘/Ctrl-click) to select several.
 - **Double-click** a node to go inside it.
+- **Click** a node to see its chain: what it needs, all the way back, and what needs it, all the way on, stay as they are, with the edges between them; everything else fades. The corner says how many of each.
+- Edges are routed between the nodes, never under them: an edge that skips a column goes round the nodes in it.
 - **Drag** from one node to another to say the second needs the first.
 - A dashed stub labelled *from* or *to* is a dependency on a node outside this level. Click it to go there.
 - Dashed cards are a **proposal** from Claude, not yet part of the plan.
@@ -110,10 +117,18 @@ On the far right you can switch between a **Light**, **Dark** or **Auto** theme.
 
 **Tags.** Labels on a node, such as `backlog`, `area/ui` or `q3`: lowercase letters, digits and `. _ / -`. Add and remove them under the title in **Details** (type and press Enter). Tags are labels, not content: changing them doesn't redo a task's review, and a node under review can still be tagged. Merging nodes keeps every tag.
 
-**Right panel.** The right third of the window, top to bottom, is the conversation. It has two tabs, and next to them the **Actions** menu: buttons for everything you can do to what is selected. It stays open while you use it; click anywhere else or press Escape to close it. The tabs:
+**Right panel.** The right third of the window, top to bottom. It is about the node you selected or, with nothing selected, the feature you are inside; at the top level with nothing selected, the whole plan. It has two tabs, and next to them the **Actions** menu: buttons for everything you can do to what is selected, and, under **Here**, **Add child** and **Decompose with Claude** for the node you are inside. It stays open while you use it; click anywhere else or press Escape to close it. The tabs:
 
-- **Chat**: your conversation with Claude, about the selected node or, with nothing selected, the whole plan. The tab shows which.
-- **Details**: the selected node's description, links, delivery and history. With nothing selected, a summary of the plan.
+- **Details** (shown first): the readable account of the node. Under the title, a card says what matters most now and offers the next step:
+  - **Blocked**: the nodes it waits on.
+  - **Ready to build**: **Implement**, and **Review task** if its review is missing or out of date.
+  - **In progress**: a link to the conversation building it, even when that is a chat about the whole plan.
+  - **Pending PR review**: its pull request, with where it stands on GitHub (open or draft, approved or changes requested, checks passing, failing or running), and the conversation that built it.
+  - **Done**: its pull request.
+  - **A feature**: how far it is, **Implement all ready tasks** (each in its own conversation; you confirm first), and its tasks grouped by what they need from you.
+
+  Then the description, the **Task review** (its verdict; or, once the task changed since, what changed and a **Review task** button), settings, links, and a **Timeline**: who did what and when, each step linked to its conversation or pull request. With nothing selected at the top level, Details is an inbox: what needs you (questions from Claude, proposals, pull requests to review), then what is ready to build (with **Implement**), what is being built, and what is blocked and on what.
+- **Chat**: your conversation with Claude about the same node, feature or plan. The tab shows which.
 
 ## Talking to Claude
 
@@ -127,7 +142,7 @@ What Claude can do in a conversation:
 
 Every change it makes is recorded in the plan's history with its name on it, so you can see what happened and undo it.
 
-**It goes turn by turn.** Claude replies, you reply, in the same conversation. Past conversations sit in the row of tabs above; **+ New** starts a fresh one. The row also holds the runs on the node, such as Decompose, Implement and its reviews, each in its own tab. Selecting a node shows your latest chat about it, or a new one, never a run that APM started on its own. In an agent's conversation, the line above the message box says which agent your reply goes to: a reply there continues its work (a task review, for example, runs again with your message). To talk about the node instead, press **+ New**.
+**It goes turn by turn.** Claude replies, you reply, in the same conversation. Past conversations sit in the row of tabs above; **+ New** starts a fresh one. A conversation elsewhere that changed this node shows there too, with ↗ and a dashed border: a chat about the whole plan that started building it, say. Select a node being built that way and Chat opens on that work while it runs. The address in your browser names the conversation in view (`…&chat=…`), so you can bookmark it or send it to yourself. Under each conversation, **Copy the command to open it in a terminal** gives you `cd <where it ran> && claude --resume <session>`: the same Claude Code session, in your terminal. Stop it here first if it is still running. The row also holds the runs on the node, such as Decompose, Implement and its reviews, each in its own tab. Selecting a node shows your latest chat about it, or a new one, never a run that APM started on its own. In an agent's conversation, the line above the message box says which agent your reply goes to: a reply there continues its work (a task review, for example, runs again with your message). To talk about the node instead, press **+ New**.
 
 **When Claude asks you something**, a card appears in the conversation with the question and its options. Pick one, or type your own answer, and press **Answer**.
 
@@ -477,7 +492,7 @@ code:
   repos:
     my-app: { path: "..", default: true }
 runner:
-  max_concurrent: 2          # agents working at once
+  max_concurrent: 10         # agents working at once
   default_budget_usd: 2.00   # spending cap for one run
   permission_mode: auto      # auto, manual, acceptEdits, plan or dontAsk
   agents:
@@ -500,7 +515,7 @@ features:                    # how features are built and reported (see below)
 - `allowed_tools` are commands an agent may run without asking. Give the implementer the commands that run your tests.
 - `budget_usd` stops a run that would cost more.
 
-**Changing settings.** You can edit `apm.yaml` by hand, or press **Settings…** in the **Actions** menu with nothing selected, or use `apm settings set` (see [From the terminal](#from-the-terminal)). The panel and the command change only what you changed: your comments, your layout and every other value stay as they were. A value APM wouldn't accept, such as a task size limit of 3, is refused with the reason, and the file is left alone. Each change is one entry in the plan's history (`settings: task size limit 80 lines`); edits you had made to `apm.yaml` by hand go into that entry too, and it says so. `apm check` reports a broken `apm.yaml`.
+**Changing settings.** You can edit `apm.yaml` by hand, or open **Settings** (the gear at the top right, then **Project settings…**, or **Settings…** in the **Actions** menu with nothing selected), or use `apm settings set` (see [From the terminal](#from-the-terminal)). In the dialog each option has a switch, or a number, and a short paragraph on what it does: the defaults for every feature, **Agents at once** (`runner.max_concurrent`, 10 unless you change it), and each automation step. `apm settings set runner.max_concurrent=12` changes it from the terminal. The panel and the command change only what you changed: your comments, your layout and every other value stay as they were. A value APM wouldn't accept, such as a task size limit of 3, is refused with the reason, and the file is left alone. Each change is one entry in the plan's history (`settings: task size limit 80 lines`); edits you had made to `apm.yaml` by hand go into that entry too, and it says so. `apm check` reports a broken `apm.yaml`.
 
 ### Features
 
@@ -525,7 +540,7 @@ While `apm serve` is up it can take a feature from review to pull request on its
 | Key | Default | What it does |
 | --- | --- | --- |
 | `task_review` | `true` | Review a task when it is created or its title, kind or description changes, and review unreviewed To do tasks when `apm serve` starts. Turning it off stops only these automatic reviews: the Implement gate, the review state and the **Review task** button stay, so you review a task by hand before building it. |
-| `reconcile` | `true` | Reconcile, and retarget open pull requests, every `reconcile_interval_s` seconds. |
+| `reconcile` | `true` | Reconcile, and retarget open pull requests, every `reconcile_interval_s` seconds. Every minute APM also asks GitHub how each pull request waiting for review stands (shown in Details), and reconciles at once when one merges, so its task turns **Done** without waiting. |
 | `reconcile_interval_s` | `300` | Seconds between those reconciles. Must be above 0. |
 | `feature_review` | `true` | Start a feature's review once its review step becomes Ready. |
 | `accept_follow_ups` | `true` | Accept the follow-up tasks a feature review proposes. |
@@ -596,7 +611,7 @@ Imported runs are history only: you can read them, but nothing starts again. A r
 | A run fails with "couldn't start claude" | Install the Claude Code CLI and sign in. Check that `claude --version` works in your terminal. |
 | A run fails with a budget error | Raise `default_budget_usd`, or the agent's own `budget_usd`, in `.apm/apm.yaml`. |
 | "… is already running" | One conversation takes one turn at a time, and a node has one Decompose or Implement at a time. Wait, or press **Stop**. |
-| "2 runs are already active" | Raise `runner.max_concurrent`, or wait for one to finish. **Review all tasks** and **Implement all** never say this: their runs wait their turn. |
+| "10 runs are already active" | Raise **Agents at once** in Settings (`runner.max_concurrent`), or wait for one to finish. **Review all tasks** and **Implement all** never say this: their runs wait their turn. |
 | A setting is refused, e.g. `features.task_max_lines: Input should be greater than or equal to 5` | The message names the setting and what it accepts. Nothing was changed. |
 | "APM couldn't make this change without touching other settings" | Something in `apm.yaml` can't be written back exactly as it is. Make the change by hand in `.apm/apm.yaml`. |
 | Implement is greyed out | Hover over it: the node has children, is blocked, or is already done. On a task of an eager feature that was split, its work comes from the split: use **Redo** on the feature. |

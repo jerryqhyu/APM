@@ -1,21 +1,27 @@
-/* GitHub / VS Code style: system font, neutral greys, one blue accent, 6px corners, hairline
+/* System font, neutral greys (dark mode runs from dark grey to black), one blue accent, hairline
    borders. Light and dark share every rule below; only the tokens change. */
 
 :root {
   color-scheme: light dark;
-  --bg: light-dark(#ffffff, #0d1117);
-  --bg-subtle: light-dark(#f6f8fa, #151b23);
-  --bg-muted: light-dark(#eff2f5, #212830);
-  --bg-inset: light-dark(#f6f8fa, #010409);
-  --canvas: light-dark(#f6f8fa, #010409);
-  --border: light-dark(#d0d7de, #3d444d);
-  --border-muted: light-dark(#e3e7eb, #2a313a);
-  --fg: light-dark(#1f2328, #e6edf3);
-  --fg-muted: light-dark(#59636e, #9198a1);
-  --fg-subtle: light-dark(#818b98, #6e7681);
+  --bg: light-dark(#ffffff, #171717);
+  --bg-subtle: light-dark(#f6f8fa, #1e1e1e);
+  --bg-muted: light-dark(#eff2f5, #2a2a2a);
+  --bg-inset: light-dark(#f6f8fa, #0a0a0a);
+  --canvas: light-dark(#f6f8fa, #111111);
+  /* Around the panels: the window itself. */
+  --chrome: light-dark(#e4e7eb, #000000);
+  /* The logo, on no background: white letters in the dark, black in the light (src/Logo.tsx). */
+  --logo-word: light-dark(#111318, #f5f1e8);
+  --logo-white: light-dark(#ffffff, #f5f1e8);
+  --panel-radius: 12px;
+  --border: light-dark(#d0d7de, #363636);
+  --border-muted: light-dark(#e3e7eb, #272727);
+  --fg: light-dark(#1f2328, #ececec);
+  --fg-muted: light-dark(#59636e, #a3a3a3);
+  --fg-subtle: light-dark(#818b98, #737373);
   --accent: light-dark(#0969da, #4493f8);
   --accent-emphasis: light-dark(#0969da, #1f6feb);
-  --accent-subtle: light-dark(#ddf4ff, #121d2f);
+  --accent-subtle: light-dark(#ddf4ff, #172338);
   --accent-fg-on: #ffffff;
   --good: light-dark(#1a7f37, #3fb950);
   --good-subtle: light-dark(#dafbe1, #12261e);
@@ -24,10 +30,12 @@
   --bad: light-dark(#d1242f, #f85149);
   --bad-subtle: light-dark(#ffebe9, #25171c);
   --info: light-dark(#0969da, #4493f8);
-  --info-subtle: light-dark(#ddf4ff, #121d2f);
+  --info-subtle: light-dark(#ddf4ff, #172338);
+  --review: light-dark(#bc4c00, #f0883e);
+  --review-subtle: light-dark(#fff1e5, #2a1d12);
   --done: light-dark(#8250df, #ab7df8);
   --done-subtle: light-dark(#fbefff, #1e1630);
-  --neutral: light-dark(#818b98, #6e7681);
+  --neutral: light-dark(#818b98, #737373);
   --shadow-sm: 0 1px 0 rgb(31 35 40 / 4%);
   --shadow: 0 1px 3px rgb(31 35 40 / 12%), 0 8px 24px rgb(66 74 83 / 12%);
   --radius: 6px;
@@ -47,13 +55,13 @@
 :root[data-theme="dark"] {
   color-scheme: dark;
   --shadow-sm: 0 0 transparent;
-  --shadow: 0 0 0 1px #3d444d, 0 16px 32px rgb(1 4 9 / 85%);
+  --shadow: 0 0 0 1px #363636, 0 16px 32px rgb(0 0 0 / 85%);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --shadow-sm: 0 0 transparent;
-    --shadow: 0 0 0 1px #3d444d, 0 16px 32px rgb(1 4 9 / 85%);
+    --shadow: 0 0 0 1px #363636, 0 16px 32px rgb(0 0 0 / 85%);
   }
 }
 
@@ -125,7 +133,8 @@ textarea {
   color: inherit;
 }
 
-button {
+button,
+a.button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -157,6 +166,7 @@ button:disabled {
 }
 
 button.primary,
+a.button.primary,
 .menu-button.accent {
   background: var(--accent-emphasis);
   border-color: var(--accent-emphasis);
@@ -164,7 +174,13 @@ button.primary,
   font-weight: 600;
 }
 
-button.primary:hover:not(:disabled) {
+a.button {
+  color: inherit;
+  text-decoration: none;
+}
+
+button.primary:hover:not(:disabled),
+a.button.primary:hover {
   background: var(--accent-emphasis);
   filter: brightness(1.08);
 }
@@ -352,9 +368,20 @@ textarea {
   --c-subtle: var(--warn-subtle);
 }
 
+/* Ready but for its review: grey, like work that can't move yet. */
+.state-unreviewed {
+  --c: var(--fg-muted);
+  --c-subtle: var(--bg-muted);
+}
+
 .state-in_progress {
   --c: var(--info);
   --c-subtle: var(--info-subtle);
+}
+
+.state-review {
+  --c: var(--review);
+  --c-subtle: var(--review-subtle);
 }
 
 .state-done {
@@ -442,14 +469,92 @@ textarea {
 
 /* --- layout --- */
 
+/* Rounded panels on the window's background, in the manner of macOS: the outline, the plan, and
+   the conversation, which takes the right third top to bottom. The top bar covers the plan only.
+   The gaps between panels are handles that resize them. */
 .app {
+  --gap: 8px;
+  --outline-w: 248px;
+  --side-w: clamp(360px, 34vw, 70vw);
   display: grid;
   height: 100%;
-  /* The conversation takes the right third, top to bottom; the top bar covers the plan only. */
-  grid-template: "top top side" 48px "outline main side" minmax(0, 1fr) / 240px minmax(
-      0,
-      1fr
-    ) minmax(400px, 33.4vw);
+  padding: var(--gap);
+  row-gap: 6px;
+  background: var(--chrome);
+  grid-template-columns: var(--outline-w) var(--gap) minmax(0, 1fr) var(--gap) var(--side-w);
+  grid-template-rows: 36px minmax(0, 1fr);
+  grid-template-areas:
+    "top top top grip-side side"
+    "outline grip-outline main grip-side side";
+}
+
+.app.outline-hidden {
+  grid-template-columns: 0 0 minmax(0, 1fr) var(--gap) var(--side-w);
+}
+
+.app.outline-hidden .outline-panel,
+.app.outline-hidden .grip-outline {
+  display: none;
+}
+
+.outline-panel,
+main,
+.side {
+  min-width: 0;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--panel-radius);
+  box-shadow: 0 1px 2px rgb(31 35 40 / 6%);
+}
+
+.outline-panel {
+  grid-area: outline;
+  display: flex;
+  overflow: hidden;
+  background: var(--bg-subtle);
+}
+
+.grip {
+  position: relative;
+  cursor: col-resize;
+  touch-action: none;
+}
+
+.grip::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 3px;
+  height: 36px;
+  translate: -50% -50%;
+  border-radius: 2px;
+  background: var(--fg-subtle);
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.grip:hover::after,
+.grip:focus-visible::after,
+body.resizing .grip::after {
+  opacity: 0.6;
+}
+
+.grip:focus-visible {
+  outline: none;
+}
+
+.grip-outline {
+  grid-area: grip-outline;
+}
+
+.grip-side {
+  grid-area: grip-side;
+}
+
+body.resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 /* --- top bar --- */
@@ -459,24 +564,72 @@ textarea {
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 0 12px 0 16px;
-  background: var(--bg-subtle);
-  border-bottom: 1px solid var(--border);
+  padding: 0 4px;
   min-width: 0;
+}
+
+.sidebar-toggle {
+  display: inline-flex;
+  align-items: center;
+  color: var(--fg-muted);
+  border-radius: var(--radius);
+}
+
+.sidebar-toggle:hover {
+  color: var(--fg);
+  background: var(--bg-muted);
 }
 
 .brand {
   display: flex;
   align-items: center;
   gap: 8px;
+  /* The search box gives way first: the project's name keeps its room, up to a point. */
+  flex: 0 0 auto;
+  max-width: 40%;
   min-width: 0;
   font-weight: 600;
   font-size: 15px;
 }
 
-.logo {
-  color: var(--accent);
-  font-size: 18px;
+/* The logo has no background: only its letters change colour with the theme. */
+.apm-logo {
+  display: block;
+  flex: none;
+}
+
+.apm-logo-word {
+  fill: var(--logo-word);
+}
+
+.apm-logo .apm-logo-white {
+  fill: var(--logo-white);
+}
+
+.splash .apm-logo {
+  margin-bottom: 8px;
+}
+
+.brand .project-name {
+  padding-left: 10px;
+  border-left: 1px solid var(--border);
+  color: var(--fg-muted);
+  font-weight: 500;
+}
+
+.menu-button.icon-button {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 7px;
+  color: var(--fg-muted);
+}
+
+.menu-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 8px;
 }
 
 .project-name,
@@ -513,6 +666,7 @@ textarea {
 .search {
   position: relative;
   flex: 0 1 320px;
+  min-width: 120px;
   margin-left: 12px;
 }
 
@@ -608,11 +762,10 @@ textarea {
 /* --- explorer (outline) --- */
 
 .outline {
-  grid-area: outline;
+  flex: 1;
+  min-width: 0;
   overflow: auto;
-  background: var(--bg-subtle);
-  border-right: 1px solid var(--border);
-  padding: 8px 6px 24px;
+  padding: 10px 6px 24px;
 }
 
 .outline-head {
@@ -690,8 +843,7 @@ textarea {
 main {
   grid-area: main;
   position: relative;
-  min-width: 0;
-  min-height: 0;
+  overflow: hidden;
   background: var(--canvas);
 }
 
@@ -802,6 +954,38 @@ main {
   --xy-edge-label-color: var(--fg);
   --xy-handle-background-color: var(--accent);
   --xy-handle-border-color: var(--bg);
+}
+
+/* The chain of the selected node, what it needs and what needs it, stays as it is, its edges a
+   little bolder; everything off the chain dims. */
+.card.rel-dim,
+.port.rel-dim {
+  opacity: 0.3;
+}
+
+.react-flow__edge.up .react-flow__edge-path,
+.react-flow__edge.down .react-flow__edge-path {
+  stroke: var(--fg-muted) !important;
+  stroke-width: 2;
+}
+
+.react-flow__edge.dim {
+  opacity: 0.15;
+}
+
+.relation-legend {
+  position: absolute;
+  right: 12px;
+  bottom: 12px;
+  z-index: 5;
+  display: flex;
+  gap: 12px;
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--fg-muted);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 
 .react-flow__edge.dep .react-flow__edge-path {
@@ -1031,10 +1215,7 @@ main {
   grid-area: side;
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  min-height: 0;
   background: var(--bg);
-  border-left: 1px solid var(--border);
 }
 
 .side-head {
@@ -1046,6 +1227,7 @@ main {
   padding-right: 12px;
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
+  border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
 }
 
 .side-head .tabs {
@@ -1778,7 +1960,7 @@ main {
   align-items: flex-start;
   justify-content: center;
   padding: 10vh 16px 16px;
-  background: rgb(1 4 9 / 50%);
+  background: rgb(0 0 0 / 50%);
 }
 
 .modal {
@@ -2092,29 +2274,18 @@ p.report-state {
   box-shadow: var(--shadow);
 }
 
-@media (max-width: 1200px) {
-  .app {
-    grid-template-columns: 0 minmax(0, 1fr) minmax(380px, 42vw);
-  }
-
-  .outline {
-    display: none;
-  }
-}
-
 @media (max-width: 820px) {
-  .app {
-    grid-template: "top" 48px "main" minmax(0, 2fr) "side" minmax(0, 3fr) / minmax(
-        0,
-        1fr
-      );
+  .app,
+  .app.outline-hidden {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 36px minmax(0, 2fr) minmax(0, 3fr);
+    grid-template-areas: "top" "main" "side";
+    row-gap: var(--gap);
   }
 
-  .side {
-    border-left: none;
-    border-top: 1px solid var(--border);
-  }
-
+  .outline-panel,
+  .grip,
+  .sidebar-toggle,
   .search {
     display: none;
   }
@@ -2283,4 +2454,280 @@ button.tag:hover:not(:disabled) {
 
 .list-empty {
   padding: 24px 8px;
+}
+
+/* --- back and forward, conversations from elsewhere, sessions --- */
+
+.nav-buttons {
+  display: inline-flex;
+  gap: 2px;
+  pointer-events: auto;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.nav-buttons button {
+  width: 28px;
+  height: 26px;
+  font-size: 18px;
+  line-height: 1;
+  color: var(--fg-muted);
+}
+
+.nav-buttons button:hover:not(:disabled) {
+  color: var(--fg);
+  background: var(--bg-muted);
+}
+
+.thread-chip.elsewhere {
+  border-style: dashed;
+}
+
+.session-line code {
+  font-size: 11px;
+}
+
+.here-row {
+  padding-top: 8px;
+  border-top: 1px solid var(--border-muted);
+}
+
+/* --- details: the next step, pull requests, the timeline, the inbox --- */
+
+.next-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c, var(--border));
+  border-left-width: 4px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--c-subtle, var(--bg-subtle)) 60%, var(--bg));
+}
+
+.next-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.next-label {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--c, var(--fg));
+}
+
+.next-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.next-step .refs {
+  margin: 0;
+}
+
+.next-warn {
+  color: var(--warn);
+  margin: 0;
+}
+
+.progress-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--bg-muted);
+  overflow: hidden;
+}
+
+.progress-bar span {
+  display: block;
+  height: 100%;
+  background: var(--done);
+}
+
+.feature-group h4 {
+  margin: 4px 0 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-muted);
+}
+
+.batch-result p {
+  margin: 0;
+}
+
+.pr-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.pr-chips .chip {
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.chip.pr-merged {
+  color: var(--done);
+}
+
+.chip.pr-approved,
+.chip.checks-passing {
+  color: var(--good);
+}
+
+.chip.pr-changes_requested,
+.chip.checks-failing,
+.chip.pr-closed {
+  color: var(--bad);
+}
+
+.chip.checks-running,
+.chip.pr-waiting,
+.chip.pr-draft {
+  color: var(--fg-muted);
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--border-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.timeline li {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.timeline-dot {
+  position: absolute;
+  left: -20px;
+  top: 6px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--bg);
+  border: 2px solid var(--fg-subtle);
+}
+
+.timeline-meta {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.inbox-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inbox-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inbox-text {
+  flex: 1;
+  min-width: 0;
+}
+
+/* --- settings: an option per row, a switch for each on/off --- */
+
+.option {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border-muted);
+}
+
+.settings section > .option:first-of-type {
+  border-top: none;
+}
+
+.option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.option-label {
+  font-weight: 600;
+}
+
+.option-hint {
+  margin: 0;
+  max-width: 62ch;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.option-control {
+  flex: none;
+  padding-top: 1px;
+}
+
+.option-control .row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--fg-muted);
+}
+
+.toggle {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  padding: 0;
+  border-radius: 11px;
+  border: 1px solid var(--border);
+  background: var(--bg-muted);
+  box-shadow: none;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.toggle.on {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-emphasis);
+}
+
+.toggle-knob {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 30%);
+  transition: transform 0.15s;
+}
+
+.toggle.on .toggle-knob {
+  transform: translateX(18px);
+}
+
+button.toggle:hover:not(:disabled) {
+  background: var(--bg-muted);
+  filter: brightness(1.05);
+}
+
+button.toggle.on:hover:not(:disabled) {
+  background: var(--accent-emphasis);
 }
