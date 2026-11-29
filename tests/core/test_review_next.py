@@ -12,7 +12,6 @@ from apm.core.files import read_body
 from apm.core.model import Status
 from apm.core.ops import attach_delivery, set_status
 from apm.core.project import Project, load_graph
-from apm.core.proposals import accept_proposal, reject_proposal
 from apm.core.review_next import (
     CardError,
     add_issue_task,
@@ -65,7 +64,7 @@ def test_before_a_review_it_waits_for_the_tasks_then_starts(project: Project) ->
     assert card(project, store, node)["next"]["text"] == "Every task is done: review the feature."
 
 
-def test_questions_come_first_and_hold_back_the_follow_ups(project: Project) -> None:
+def test_questions_come_first(project: Project) -> None:
     node, step, (write,) = feature(project, "Write")
     set_status(project, write, Status.DONE)
     store = Store(project.apm_dir)
@@ -74,11 +73,10 @@ def test_questions_come_first_and_hold_back_the_follow_ups(project: Project) -> 
     now = card(project, store, node)
     assert now["next"]["key"] == "answer"
     assert "The reviewer has 2 questions for you" in now["next"]["text"]
-    # Accept follow-ups is on, but the answers may change what is to be built: they wait.
-    assert now["proposal"] is not None
+    assert now["proposal"] is None  # a review never proposes tasks
     assert now["tasks"] == []
     shown = now["review"]
-    assert (shown["complete"], shown["follow_ups"], shown["answered"]) == (False, 1, False)
+    assert (shown["complete"], shown["follow_ups"], shown["answered"]) == (False, 0, False)
     assert [q["answer"] for q in shown["questions"]] == [None, None]
     assert "**Questions for you**" in read_body(project.apm_dir, step)
 
@@ -107,7 +105,7 @@ def test_answers_go_to_the_reviewer_and_into_the_feature_s_decisions(project: Pr
 
     now = card(project, store, node)
     assert now["review"]["questions"][0]["answer"] == "Skip"
-    assert now["next"]["key"] == "accept"  # then the follow-ups, which still wait
+    assert now["next"]["key"] == "build"  # then the task left in the feature
 
 
 def test_a_newer_review_replaces_the_questions(project: Project) -> None:
@@ -120,34 +118,14 @@ def test_a_newer_review_replaces_the_questions(project: Project) -> None:
         prepare_answers(store, load_graph(project), old, {0: "Skip"})
 
 
-def test_follow_ups_to_accept_then_to_build(project: Project) -> None:
-    configure(project, "automation:\n  accept_follow_ups: false\n")
+def test_gaps_with_nothing_being_done_leave_a_rerun(project: Project) -> None:
     node, step, (write,) = feature(project, "Write")
     set_status(project, write, Status.DONE)
     store = Store(project.apm_dir)
     review(project, store, step, node, GAPS)
     now = card(project, store, node)
-    assert now["next"]["key"] == "accept"
-    assert "proposes a follow-up task" in now["next"]["text"]
-
-    (created,) = accept_proposal(project, store, now["proposal"]["id"]).created
-    now = card(project, store, node)
-    assert (now["proposal"], now["tasks"]) == (None, [created])
-    assert now["next"]["key"] == "build"
-    assert now["next"]["text"].startswith("Finish 1 task in this feature, then the review runs")
-
-    set_status(project, created, Status.DONE)  # done, and the review saw none of it yet
-    assert card(project, store, node)["next"]["key"] == "rerun"
-
-
-def test_dismissed_follow_ups_leave_a_rerun(project: Project) -> None:
-    configure(project, "automation:\n  accept_follow_ups: false\n")
-    node, step, (write,) = feature(project, "Write")
-    set_status(project, write, Status.DONE)
-    store = Store(project.apm_dir)
-    review(project, store, step, node, GAPS)
-    reject_proposal(store, card(project, store, node)["proposal"]["id"])
-    assert card(project, store, node)["next"]["key"] == "rerun"
+    assert (now["proposal"], now["tasks"]) == (None, [])
+    assert now["next"]["key"] == "rerun"
 
 
 def test_an_issue_becomes_a_follow_up_task_once(project: Project) -> None:

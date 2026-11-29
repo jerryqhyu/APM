@@ -9,7 +9,7 @@ from apm.core.ops import NewNode, create_nodes, decompose, set_status
 from apm.core.project import load_graph
 from apm.runner.agents import RunRefused
 from tests.conftest import CodeRepo
-from tests.core.test_feature_review import accept_follow_ups, built
+from tests.core.test_feature_review import built
 from tests.fake_gh import FakeGh
 from tests.runner.fake import FakeClaude
 from tests.runner.test_runner import Harness, option
@@ -52,34 +52,34 @@ async def test_a_passing_review_opens_the_feature_s_pull_request(
     assert harness.store.list_proposals() == []
 
 
-async def test_gaps_become_follow_up_tasks_and_a_reply_replaces_them(
+async def test_gaps_are_named_and_the_plan_is_left_alone(
     code_repo: CodeRepo, fake_claude: FakeClaude, fake_gh: FakeGh
 ) -> None:
     project = code_repo.project
-    accept_follow_ups(project, on=False)  # proposals wait for you
-    feature, step, _tasks, _ = built(code_repo, project, "Write")
+    _, step, _tasks, _ = built(code_repo, project, "Write")
     fake_claude.mode("review-gaps")
     harness = Harness(project)
+    nodes = set(load_graph(project).nodes)
 
     run = harness.runner.start("apm-feature-reviewer", step)
     await harness.runner.wait(run.id)
-    (first,) = harness.store.list_proposals(status="pending")
-    assert first.node_id == feature
-    assert [c["title"] for c in first.data["children"]] == ["Handle errors"]
     level, text = harness.notices(run.id)[-1]
     assert level == "warning"
     assert "**Incomplete**: 1 of 2 criteria met" in text
-    assert "1 follow-up task waits for you there" in text
+    assert "Too big to fix in review: No error reporting at all (app.py), ~180 lines." in text
+    assert "The feature goes back to planning." in text
+    assert "~180 lines" in read_body(project.apm_dir, step)
     assert load_graph(project)[step].status is Status.TODO
-    assert "proposal.created" in harness.types()
+    assert set(load_graph(project).nodes) == nodes  # no task added
+    assert harness.store.list_proposals() == []
+    assert "proposal.created" not in harness.types()
 
     reply = harness.runner.continue_run(run.id, "Look again at error handling.")
     await harness.runner.wait(reply.id)
     assert harness.store.get_run(reply.id).status == "succeeded"
     assert fake_claude.calls[-1]["cwd"] == fake_claude.calls[0]["cwd"]  # same checkout
-    (second,) = harness.store.list_proposals(status="pending")
-    assert second.id != first.id
-    assert harness.store.get_proposal(first.id).status == "rejected"
+    assert harness.store.list_proposals() == []
+    assert read_body(project.apm_dir, step).count("## Feature review") == 1
 
 
 async def test_reviews_wait_for_the_tasks_and_review_steps_are_not_built(

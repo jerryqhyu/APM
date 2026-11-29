@@ -68,7 +68,7 @@ FEATURE_REVIEW = {
     "summary": "Everything the description asks for is there.",
     "criteria": [{"criterion": "It works", "status": "met", "evidence": "app.py:1"}],
     "issues": [],
-    "follow_ups": [],
+    "oversized_gaps": [],
 }
 
 GAPS = {
@@ -86,16 +86,8 @@ GAPS = {
             "suggestion": "Catch it",
         }
     ],
-    "follow_ups": [
-        {
-            "key": "e",
-            "title": "Handle errors",
-            "kind": "work",
-            "intent": "Fail cleanly.",
-            "acceptance": ["A bad input gives a clear message"],
-            "depends_on_keys": [],
-            "depends_on_ids": [],
-        }
+    "oversized_gaps": [
+        {"problem": "No error reporting at all", "where": "app.py", "estimate_lines": 180}
     ],
 }
 
@@ -230,10 +222,6 @@ def main() -> int:
                 answer = json.loads(json.dumps(GAPS if not resumed else FEATURE_REVIEW))
                 if not resumed:
                     answer["questions"] = QUESTIONS
-            if "review-stacked-gaps" in modes:
-                then = {"key": "f", "title": "Report errors", "depends_on_keys": ["e"]}
-                answer = json.loads(json.dumps(GAPS))
-                answer["follow_ups"].append(answer["follow_ups"][0] | then)
         elif reporter:
             detail = next(
                 (d for d in ("brief", "standard", "detailed") if f"**{d}**" in prompt), ""
