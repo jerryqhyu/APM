@@ -3026,7 +3026,7 @@ button.toggle.on:hover:not(:disabled) {
      lightly blurred, and lit along its rim; where the browser can (Chromium), what is behind also
      bends near the edges (src/glass.ts). */
   --glass-clear: light-dark(rgb(255 255 255 / 24%), rgb(255 255 255 / 7%));
-  --glass-regular: light-dark(rgb(255 255 255 / 46%), rgb(48 48 52 / 42%));
+  --glass-regular: light-dark(rgb(255 255 255 / 62%), rgb(44 44 48 / 60%));
   --glass-thick: light-dark(rgb(255 255 255 / 74%), rgb(38 38 42 / 74%));
   --glass-blur-clear: blur(2px) saturate(180%) brightness(1.06);
   --glass-blur-regular: blur(8px) saturate(170%) brightness(1.04);
@@ -3055,6 +3055,14 @@ button.toggle.on:hover:not(:disabled) {
   --glass-refract-wide: url(#apm-glass-wide);
 }
 
+/* Elsewhere (Safari, Firefox) the surfaces you read and type on are denser: Safari's blur can fail
+   around content that scrolls, and they must stay legible if it does. Where the blur works, they
+   look like frosted sheets. The small controls keep the same glass everywhere. */
+:root:not(.refract) {
+  --glass-regular: light-dark(rgb(255 255 255 / 82%), rgb(40 40 44 / 84%));
+  --glass-thick: light-dark(rgb(250 250 252 / 95%), rgb(34 34 38 / 95%));
+}
+
 .glass,
 .topbar .menu-button,
 .topbar .search input,
@@ -3077,17 +3085,60 @@ button.toggle.on:hover:not(:disabled) {
     var(--glass-lift);
 }
 
+/* The composer's glass is a layer of its own behind what it holds. Its field scrolls, and Safari
+   composites a scrolling field apart from it: with the glass on the composer itself, Safari drew
+   the blur under only part of it. */
 .composer {
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    0 0 0 0.5px var(--glass-edge),
+    var(--glass-lift);
+}
+
+.composer::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
   background-color: var(--glass-regular);
+  background-image: linear-gradient(180deg, var(--glass-sheen), transparent 55%);
+  box-shadow: var(--glass-light);
   -webkit-backdrop-filter: var(--glass-blur-regular);
   backdrop-filter: var(--glass-refract-wide) var(--glass-blur-regular);
 }
 
 .menu-list,
-.modal {
+.modal::before {
   background-color: var(--glass-thick);
   -webkit-backdrop-filter: var(--glass-blur-thick);
   backdrop-filter: var(--glass-refract-wide) var(--glass-blur-thick);
+}
+
+/* A dialog's body scrolls, as the composer's field does: its glass is a layer of its own too. */
+.modal {
+  position: relative;
+  z-index: 0;
+  background: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow:
+    0 0 0 0.5px var(--glass-edge),
+    var(--glass-lift);
+}
+
+.modal::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background-image: linear-gradient(180deg, var(--glass-sheen), transparent 55%);
+  box-shadow: var(--glass-light);
 }
 
 /* A dialog is a sheet over the app: the app shows through it, dimmed less than before. */
@@ -3221,12 +3272,15 @@ button.primary:disabled {
   left: 0;
   right: 0;
   bottom: 0;
-  height: calc(var(--composer-h, 120px) + 28px);
+  height: calc(var(--composer-h, 120px) + 40px);
   pointer-events: none;
+  /* Faded almost away by the composer's top edge (30px down: it sits 10px above the bottom),
+     however tall the composer grows: what you type never competes with the conversation behind
+     it, whatever the browser's blur does. */
   background: linear-gradient(
     to bottom,
-    transparent,
-    color-mix(in srgb, var(--bg) 70%, transparent) 45%,
+    transparent 0,
+    color-mix(in srgb, var(--bg) 95%, transparent) 26px,
     var(--bg) 100%
   );
 }
@@ -3245,7 +3299,6 @@ button.primary:disabled {
 .composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   box-shadow:
-    var(--glass-light),
     0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent),
     var(--glass-lift);
 }
