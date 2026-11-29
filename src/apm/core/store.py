@@ -75,6 +75,20 @@ CREATE TABLE IF NOT EXISTS task_reviews(
 );
 CREATE INDEX IF NOT EXISTS task_reviews_node ON task_reviews(node_id, created);
 CREATE TABLE IF NOT EXISTS follow_ups(node_id TEXT PRIMARY KEY, proposal_id TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS feature_reviews(
+    id TEXT PRIMARY KEY,
+    node_id TEXT NOT NULL,
+    feature TEXT NOT NULL,
+    run_id TEXT,
+    branch TEXT NOT NULL,
+    sha TEXT NOT NULL,
+    data TEXT NOT NULL,
+    proposal_id TEXT,
+    answers TEXT,
+    added TEXT,
+    created REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS feature_reviews_node ON feature_reviews(node_id, created);
 CREATE TABLE IF NOT EXISTS acceptances(
     proposal_id TEXT PRIMARY KEY,
     children TEXT,
@@ -176,6 +190,32 @@ class TaskReview:
     data: dict[str, Any]
     """What the reviewer returned with its verdict."""
     run_id: str | None = None
+    created: float = field(default_factory=time.time)
+
+
+@dataclass(frozen=True, slots=True)
+class FeatureReviewRecord:
+    """One turn of a feature review: what the reviewer returned, and what you did with it. The
+    latest one per node is the review that counts (see `apm.core.feature_review`).
+    """
+
+    id: str
+    node_id: NodeId
+    """The node the review ran on: the feature's review step, or the feature if it has none."""
+    feature: NodeId
+    """The feature reviewed: its description is the spec."""
+    run_id: str | None
+    branch: str
+    sha: str
+    data: dict[str, Any]
+    """The review as the reviewer returned it (verdict, summary, criteria, issues, follow-ups,
+    questions), with `complete`: the verdict APM holds it to."""
+    proposal_id: str | None = None
+    """The proposal of its follow-up tasks, if it had any."""
+    answers: dict[str, str] | None = None
+    """Your answers to its questions, by question number (from 0), once you sent them."""
+    added: dict[str, str] | None = None
+    """The tasks you added for its issues: issue number (from 0) → node id."""
     created: float = field(default_factory=time.time)
 
 
@@ -313,6 +353,7 @@ _TABLES: dict[type, _Table] = {
     Run: _table(Run, "runs"),
     Proposal: _table(Proposal, "proposals", "data review", data="json"),
     TaskReview: _table(TaskReview, "task_reviews", "data"),
+    FeatureReviewRecord: _table(FeatureReviewRecord, "feature_reviews", "data answers added"),
     Acceptance: _table(Acceptance, "acceptances", "children created", created="created_nodes"),
     FeatureReport: _table(FeatureReport, "reports"),
     EagerBuild: _table(EagerBuild, "eager_builds", "tasks warnings pending"),
@@ -542,6 +583,48 @@ class Store:
                 " WHERE node_id = ? AND fingerprint = ? AND verdict = 'error'",
                 (node_id, fingerprint),
             ).fetchone()[0]
+
+    # --- feature reviews (not archived, like task reviews: the verdict is in the plan too) ---
+
+    def add_feature_review(
+        self,
+        *,
+        node_id: NodeId,
+        feature: NodeId,
+        branch: str,
+        sha: str,
+        data: dict[str, Any],
+        run_id: str | None = None,
+        proposal_id: str | None = None,
+    ) -> FeatureReviewRecord:
+        record = FeatureReviewRecord(
+            uuid.uuid4().hex[:12], node_id, feature, run_id, branch, sha, data, proposal_id
+        )
+        self._insert([record])
+        return record
+
+    def latest_feature_review(self, node_id: NodeId) -> FeatureReviewRecord | None:
+        return self._one(FeatureReviewRecord, _LATEST, (node_id,))
+
+    def get_feature_review(self, review_id: str) -> FeatureReviewRecord:
+        record = self._one(FeatureReviewRecord, "WHERE id = ?", (review_id,))
+        if record is None:
+            raise KeyError(f"unknown feature review {review_id}")
+        return record
+
+    def set_feature_review_answers(self, review_id: str, answers: dict[str, str]) -> None:
+        self._update(
+            "UPDATE feature_reviews SET answers = ? WHERE id = ?", (_dump(answers), review_id)
+        )
+
+    def add_feature_review_task(self, review_id: str, issue: int, node_id: NodeId) -> None:
+        """Remembers the task you added for one of the review's issues."""
+        with self._db():  # read and write in one transaction
+            added = dict(self.get_feature_review(review_id).added or {})
+            added[str(issue)] = node_id
+            self._update(
+                "UPDATE feature_reviews SET added = ? WHERE id = ?", (_dump(added), review_id)
+            )
 
     # --- follow-ups: the tasks a feature review's proposal created when accepted on its own ---
 

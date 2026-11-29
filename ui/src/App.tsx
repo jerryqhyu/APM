@@ -355,6 +355,7 @@ export function App() {
     runAgent: (agent, id) => setDialog({ kind: "run", agent, node: id }),
     implementAll: handlers.implementAll,
     reviewTasks: handlers.reviewTasks,
+    refresh,
     openRun: (runId) => {
       setFocusRun(runId);
       setTab("chat");

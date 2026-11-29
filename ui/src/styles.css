@@ -2549,6 +2549,273 @@ button.tag:hover:not(:disabled) {
   background: var(--done);
 }
 
+/* The feature review card: the verdict, what's next, and what you do about it. */
+
+.review-card .review-where {
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.verdict {
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 2em;
+  padding: 0 8px;
+}
+
+.verdict.complete {
+  color: var(--good);
+  background: var(--good-subtle);
+}
+
+.verdict.incomplete {
+  color: var(--warn);
+  background: var(--warn-subtle);
+}
+
+.review-next {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.review-next p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.review-next-label {
+  flex: none;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--c, var(--fg-muted));
+}
+
+.review-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-muted);
+}
+
+.review-block h4 {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.review-questions {
+  margin: 0;
+  padding-left: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.review-questions li::marker {
+  font-weight: 600;
+}
+
+.review-questions li > * + * {
+  margin-top: 6px;
+}
+
+.review-questions p {
+  margin-bottom: 0;
+}
+
+.question-why {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+
+.question-answer {
+  color: var(--fg);
+  border-left: 2px solid var(--c, var(--border));
+  padding-left: 8px;
+}
+
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.choice {
+  border-radius: 2em;
+  padding: 2px 12px;
+  background: var(--bg);
+}
+
+.choice.on,
+.choice.on:hover:not(:disabled) {
+  background: var(--accent-emphasis);
+  border-color: var(--accent-emphasis);
+  color: var(--accent-fg-on);
+}
+
+.question-input {
+  max-width: 36rem;
+  font-size: 13px;
+}
+
+.review-tasks,
+.follow-ups,
+.review-issues,
+.criteria {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.review-tasks li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.follow-ups > li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.follow-ups label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.follow-up-title {
+  font-weight: 600;
+}
+
+.follow-up-intent {
+  margin: 0 0 0 24px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.follow-up-criteria {
+  margin: 2px 0 0 24px;
+  padding-left: 16px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+
+.findings details > summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.findings details[open] > summary {
+  margin-bottom: 6px;
+}
+
+.review-summary {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.criteria li {
+  display: flex;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.criterion-mark {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--bg-muted);
+  color: var(--fg-muted);
+}
+
+.criterion-met .criterion-mark {
+  background: var(--good-subtle);
+  color: var(--good);
+}
+
+.criterion-partial .criterion-mark {
+  background: var(--warn-subtle);
+  color: var(--warn);
+}
+
+.criterion-missing .criterion-mark {
+  background: var(--bad-subtle);
+  color: var(--bad);
+}
+
+.criterion-evidence {
+  display: block;
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+
+.review-issues li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.review-issues .severity {
+  flex: none;
+  margin: 1px 0 0;
+}
+
+.severity.blocker {
+  background: var(--bad);
+  color: var(--accent-fg-on);
+}
+
+.issue-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.issue-text p {
+  margin: 0;
+}
+
+.issue-where,
+.issue-suggestion {
+  color: var(--fg-muted);
+}
+
+.issue-suggestion {
+  font-size: 12.5px;
+}
+
+.review-issues button {
+  flex: none;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.review-conversation {
+  align-self: flex-start;
+  font-size: 12.5px;
+}
+
 .feature-group h4 {
   margin: 4px 0 2px;
   font-size: 12px;
@@ -2646,7 +2913,7 @@ button.tag:hover:not(:disabled) {
 
 /* --- settings: an option per row, a switch for each on/off --- */
 
-.option {
+.pref-row {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -2655,22 +2922,22 @@ button.tag:hover:not(:disabled) {
   border-top: 1px solid var(--border-muted);
 }
 
-.settings section > .option:first-of-type {
+.settings section > .pref-row:first-of-type {
   border-top: none;
 }
 
-.option-text {
+.pref-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
 }
 
-.option-label {
+.pref-label {
   font-weight: 600;
 }
 
-.option-hint {
+.pref-hint {
   margin: 0;
   max-width: 62ch;
   color: var(--fg-muted);
@@ -2678,12 +2945,12 @@ button.tag:hover:not(:disabled) {
   line-height: 1.5;
 }
 
-.option-control {
+.pref-control {
   flex: none;
   padding-top: 1px;
 }
 
-.option-control .row {
+.pref-control .row {
   display: inline-flex;
   align-items: center;
   gap: 8px;

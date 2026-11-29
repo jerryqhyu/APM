@@ -566,7 +566,7 @@ class Runner:
         else:
             text = (
                 f"**Incomplete**: {met} of {len(review.criteria)} criteria met on {where}. The"
-                " verdict is in the review step's description, under Feature review."
+                " review card at the top of the feature's Details says what to do next."
             )
             if recorded.accepted:
                 count = len(recorded.accepted)
@@ -574,8 +574,16 @@ class Runner:
             elif recorded.proposal is not None:
                 count = len(recorded.proposal.data.get("children", []))
                 waiting = "task waits" if count == 1 else "tasks wait"
-                text += f" {count} follow-up {waiting} under Proposals."
+                text += f" {count} follow-up {waiting} for you there."
             self._notice(run.id, "warning", text)
+        if review.questions:
+            count = len(review.questions)
+            asks = "a question" if count == 1 else f"{count} questions"
+            self._notice(
+                run.id,
+                "info",
+                f"The reviewer has {asks} for you: answer in the review card, or reply here.",
+            )
         if recorded.proposal is not None:
             self._emit({"type": "proposal.created", "proposal": proposal_dict(recorded.proposal)})
         if recorded.complete and concluded is not None and not concluded.landed:

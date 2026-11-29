@@ -109,14 +109,14 @@ export function Switch({ on, onChange, label, disabled }: { on: boolean; onChang
 /** One option: its name and what it does on the left, its control on the right. */
 function Option({ label, hint, children, error, name }: { label: string; hint: string; children: ReactNode; error?: string | null; name?: string }) {
   return (
-    <div className="option">
-      <div className="option-text">
-        <span className="option-label">{label}</span>
-        <p className="option-hint">{hint}</p>
+    <div className="pref-row">
+      <div className="pref-text">
+        <span className="pref-label">{label}</span>
+        <p className="pref-hint">{hint}</p>
         {name && <NotBuilt name={name} />}
         {error && <span className="form-error">{error}</span>}
       </div>
-      <div className="option-control">{children}</div>
+      <div className="pref-control">{children}</div>
     </div>
   );
 }
