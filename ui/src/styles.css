@@ -1070,11 +1070,13 @@ main {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   background: var(--bg);
   border: 1px solid var(--border);
   border-left: 3px solid var(--c, var(--neutral));
-  border-radius: var(--radius);
+  /* A squircle where the browser draws them, like the other cards, a little rounder: the graph
+     is usually seen zoomed out. */
+  border-radius: calc(var(--radius-card) + 4px);
   box-shadow: var(--shadow-sm);
   cursor: pointer;
 }
@@ -3019,20 +3021,38 @@ button.toggle.on:hover:not(:disabled) {
    and the Details are content: they stay solid. */
 
 :root {
-  --glass-tint: light-dark(rgb(255 255 255 / 60%), rgb(44 44 46 / 50%));
-  /* Menus and dialogs hold text: a little more of the tint, for legibility. */
-  --glass-tint-strong: light-dark(rgb(255 255 255 / 80%), rgb(36 36 38 / 78%));
-  /* The light caught along the top edge, and the rim around it. */
-  --glass-shine: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 9%));
-  --glass-rim: light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 18%));
-  --glass-rim-soft: light-dark(rgb(255 255 255 / 40%), rgb(255 255 255 / 6%));
-  /* A hairline that keeps the edge visible on any background. */
-  --glass-edge: light-dark(rgb(15 23 42 / 13%), rgb(0 0 0 / 65%));
-  --glass-lift: 0 1px 2px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 40%)),
-    0 8px 24px light-dark(rgb(15 23 42 / 10%), rgb(0 0 0 / 45%));
-  --glass-filter: blur(18px) saturate(180%);
+  /* Three thicknesses, as Apple's glass comes in: clear for small controls over content, regular
+     for the composer, thick for menus and dialogs, which hold text. Each is mostly see-through,
+     lightly blurred, and lit along its rim; where the browser can (Chromium), what is behind also
+     bends near the edges (src/glass.ts). */
+  --glass-clear: light-dark(rgb(255 255 255 / 24%), rgb(255 255 255 / 7%));
+  --glass-regular: light-dark(rgb(255 255 255 / 46%), rgb(48 48 52 / 42%));
+  --glass-thick: light-dark(rgb(255 255 255 / 74%), rgb(38 38 42 / 74%));
+  --glass-blur-clear: blur(2px) saturate(180%) brightness(1.06);
+  --glass-blur-regular: blur(8px) saturate(170%) brightness(1.04);
+  --glass-blur-thick: blur(22px) saturate(170%);
+  --glass-refract: ;
+  --glass-refract-wide: ;
+  /* The light caught by the rim: brightest at the top left, softer at the bottom right, and a
+     faint glow inside. */
+  --glass-spec: light-dark(rgb(255 255 255 / 95%), rgb(255 255 255 / 42%));
+  --glass-spec-soft: light-dark(rgb(255 255 255 / 70%), rgb(255 255 255 / 16%));
+  --glass-glow: light-dark(rgb(255 255 255 / 45%), rgb(255 255 255 / 7%));
+  --glass-sheen: light-dark(rgb(255 255 255 / 30%), rgb(255 255 255 / 5%));
+  --glass-rim: light-dark(rgb(255 255 255 / 75%), rgb(255 255 255 / 14%));
+  /* A hairline outside the rim, so the edge shows on any background. */
+  --glass-edge: light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 55%));
+  --glass-lift: 0 1px 2px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 35%)),
+    0 8px 24px light-dark(rgb(15 23 42 / 10%), rgb(0 0 0 / 40%));
+  --glass-light: inset 1.5px 1.5px 0 -0.5px var(--glass-spec),
+    inset -1px -1px 0 -0.25px var(--glass-spec-soft), inset 0 0 14px var(--glass-glow);
   /* The lens over the chosen item of a glass group. */
-  --glass-lens: light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 14%));
+  --glass-lens: light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 16%));
+}
+
+.refract {
+  --glass-refract: url(#apm-glass);
+  --glass-refract-wide: url(#apm-glass-wide);
 }
 
 .glass,
@@ -3046,20 +3066,28 @@ button.toggle.on:hover:not(:disabled) {
 .composer,
 .menu-list,
 .modal {
-  background-color: var(--glass-tint);
-  background-image: linear-gradient(180deg, var(--glass-shine), transparent 60%);
-  -webkit-backdrop-filter: var(--glass-filter);
-  backdrop-filter: var(--glass-filter);
-  border: 1px solid var(--glass-edge);
+  background-color: var(--glass-clear);
+  background-image: linear-gradient(180deg, var(--glass-sheen), transparent 55%);
+  -webkit-backdrop-filter: var(--glass-blur-clear);
+  backdrop-filter: var(--glass-refract) var(--glass-blur-clear);
+  border: 1px solid var(--glass-rim);
   box-shadow:
-    inset 0 1px 0 var(--glass-rim),
-    inset 0 0 0 1px var(--glass-rim-soft),
+    var(--glass-light),
+    0 0 0 0.5px var(--glass-edge),
     var(--glass-lift);
+}
+
+.composer {
+  background-color: var(--glass-regular);
+  -webkit-backdrop-filter: var(--glass-blur-regular);
+  backdrop-filter: var(--glass-refract-wide) var(--glass-blur-regular);
 }
 
 .menu-list,
 .modal {
-  background-color: var(--glass-tint-strong);
+  background-color: var(--glass-thick);
+  -webkit-backdrop-filter: var(--glass-blur-thick);
+  backdrop-filter: var(--glass-refract-wide) var(--glass-blur-thick);
 }
 
 /* A dialog is a sheet over the app: the app shows through it, dimmed less than before. */
@@ -3133,7 +3161,7 @@ button.toggle.on:hover:not(:disabled) {
   background: var(--glass-lens);
   color: var(--fg);
   box-shadow:
-    inset 0 1px 0 var(--glass-rim),
+    inset 1px 1px 0 -0.5px var(--glass-spec),
     0 1px 3px light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 50%));
 }
 
@@ -3217,8 +3245,7 @@ button.primary:disabled {
 .composer:focus-within {
   border-color: color-mix(in srgb, var(--accent) 55%, transparent);
   box-shadow:
-    inset 0 1px 0 var(--glass-rim),
-    inset 0 0 0 1px var(--glass-rim-soft),
+    var(--glass-light),
     0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent),
     var(--glass-lift);
 }
@@ -3241,22 +3268,42 @@ button.primary:disabled {
 }
 
 @media (prefers-reduced-transparency: reduce) {
-  :root {
-    --glass-tint: var(--bg);
-    --glass-tint-strong: var(--bg);
-    --glass-shine: transparent;
-    --glass-filter: none;
+  :root,
+  .refract {
+    --glass-clear: var(--bg);
+    --glass-regular: var(--bg);
+    --glass-thick: var(--bg);
+    --glass-sheen: transparent;
+    --glass-blur-clear: none;
+    --glass-blur-regular: none;
+    --glass-blur-thick: none;
+    --glass-refract: ;
+    --glass-refract-wide: ;
   }
 }
 
 @media (prefers-contrast: more) {
-  :root {
-    --glass-tint: var(--bg);
-    --glass-tint-strong: var(--bg);
-    --glass-shine: transparent;
-    --glass-filter: none;
+  :root,
+  .refract {
+    --glass-clear: var(--bg);
+    --glass-regular: var(--bg);
+    --glass-thick: var(--bg);
+    --glass-sheen: transparent;
+    --glass-blur-clear: none;
+    --glass-blur-regular: none;
+    --glass-blur-thick: none;
+    --glass-refract: ;
+    --glass-refract-wide: ;
+    --glass-rim: var(--fg-muted);
     --glass-edge: var(--fg-muted);
   }
+}
+
+/* The review step's check mark in a graph card is not a reviewer's note (.review below). */
+.kind.review {
+  padding: 0;
+  border: none;
+  background: none;
 }
 
 /* --- shape: squircles ---
