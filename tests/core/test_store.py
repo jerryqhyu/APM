@@ -81,6 +81,14 @@ def test_a_resumed_run_keeps_only_the_cost_it_added(tmp_path: Path) -> None:
     assert store.finish_run(third.id, "failed", cost_usd=3.0).cost_usd == 0.0
 
 
+def test_finishing_a_run_again_without_a_cost_keeps_its_cost(tmp_path: Path) -> None:
+    store = Store(tmp_path)
+    run = store.create_run(node_id=A, agent="apm-critic")
+    store.finish_run(run.id, "succeeded", cost_usd=1.0)
+    again = store.finish_run(run.id, "failed", error="no answer")
+    assert (again.status, again.error, again.cost_usd) == ("failed", "no answer", 1.0)
+
+
 def test_fresh_runs_keep_the_cost_they_report(tmp_path: Path) -> None:
     store = Store(tmp_path)
     one = store.create_run(node_id=A, agent="apm-critic")

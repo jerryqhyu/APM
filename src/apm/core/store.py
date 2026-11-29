@@ -439,7 +439,8 @@ class Store:
     ) -> Run:
         """`cost_usd` is the `total_cost_usd` claude reported. On a resumed session that is the
         whole session's total so far (a resumed run that failed at once reports the last run's
-        total unchanged), so the run keeps only what it added to the earlier runs' costs.
+        total unchanged), so the run keeps only what it added to the earlier runs' costs. Without
+        a cost the run keeps the one it has: the runner can finish a run a second time.
         """
         with self._db() as db:
             db.execute(
@@ -456,7 +457,7 @@ class Store:
                 ).fetchone()[0]
                 # Less than before: claude started the count afresh, so it is all this run's.
                 cost_usd = cost_usd - earlier if cost_usd >= earlier else cost_usd
-            db.execute("UPDATE runs SET cost_usd = ? WHERE id = ?", (cost_usd, run_id))
+                db.execute("UPDATE runs SET cost_usd = ? WHERE id = ?", (cost_usd, run_id))
         return self.get_run(run_id)
 
     def set_prompt(self, run_id: str, prompt: str) -> Run:
