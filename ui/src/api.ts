@@ -4,9 +4,11 @@ import type {
   Automation,
   Batch,
   FeatureSettings,
+  NodeDetail,
   NodeSettings,
   PlanCosts,
   ProjectSettings,
+  ProposedChild,
   ReportStatus,
   Run,
   SettingsChange,
@@ -127,6 +129,7 @@ export function getCosts(): Promise<PlanCosts> {
 export function saveSettings(change: {
   features?: SettingsChange<FeatureSettings>;
   automation?: SettingsChange<Automation>;
+  runner?: { max_concurrent?: number | null };
 }): Promise<ProjectSettings> {
   return api<ProjectSettings>("/api/settings", { method: "PATCH", body: change });
 }
@@ -166,4 +169,27 @@ export function writeReport(id: string, body: { message?: string; mode?: string 
 /** Redo on an eager feature: rebuild the tasks after one that changed, or split again. */
 export function redoEager(id: string): Promise<Run> {
   return api<Run>(`/api/nodes/${id}/eager/redo`, { method: "POST", body: {} });
+}
+
+// --- the feature review card ---
+
+/** `run` is the review going on with your answers; null when there was no conversation to go on in. */
+export function answerReview(node: string, review: string, answers: Record<number, string>): Promise<{ run: Run | null }> {
+  return api<{ run: Run | null }>(`/api/nodes/${node}/feature-review/answers`, { method: "POST", body: { review, answers } });
+}
+
+export function addIssueTask(node: string, review: string, issue: number): Promise<NodeDetail> {
+  return api<NodeDetail>(`/api/nodes/${node}/feature-review/issues/${issue}/task`, { method: "POST", body: { review } });
+}
+
+export function openFeaturePr(node: string): Promise<{ pr: string | null; problem: string | null }> {
+  return api(`/api/nodes/${node}/feature-review/pr`, { method: "POST" });
+}
+
+export function acceptProposal(id: string, children?: ProposedChild[]): Promise<{ created: string[] }> {
+  return api(`/api/proposals/${id}/accept`, { method: "POST", body: children ? { children } : {} });
+}
+
+export function rejectProposal(id: string): Promise<unknown> {
+  return api(`/api/proposals/${id}/reject`, { method: "POST" });
 }

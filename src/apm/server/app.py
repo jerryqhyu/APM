@@ -22,21 +22,32 @@ from apm.core import ops
 from apm.core.archive import SUFFIX, export_archive
 from apm.core.config import ApmConfig, read_config
 from apm.core.config_edit import Scalar
+from apm.core.conversations import related_runs, session_of
 from apm.core.costs import node_cost_view, plan_costs, read_costs
 from apm.core.eager import eager_view
 from apm.core.errors import ApmError
+from apm.core.feature_review import AGENT as FEATURE_REVIEWER
+from apm.core.feature_review import open_feature_pr, review_subject
 from apm.core.files import read_body, render_body
 from apm.core.git import GitError, rev_parse
 from apm.core.graph import Graph
 from apm.core.lifting import check_all
-from apm.core.model import Kind, NodeId, Status
+from apm.core.model import Kind, Node, NodeId, Status
 from apm.core.mutate import commit_hand_edits
+from apm.core.pr_status import PrStatuses
 from apm.core.project import Project, load_graph
 from apm.core.proposals import accept_proposal, close_orphaned, is_split, reject_proposal
 from apm.core.reconcile import Report, describe, reconcile
 from apm.core.report import REPORTER
 from apm.core.report_branch import report_status
 from apm.core.review_lock import under_review
+from apm.core.review_next import (
+    CardError,
+    add_issue_task,
+    prepare_answers,
+    record_answers,
+    review_card,
+)
 from apm.core.settings import (
     ResolvedSettings,
     clear_override,
@@ -47,7 +58,8 @@ from apm.core.settings import (
     settings_view,
 )
 from apm.core.store import PROJECT, Proposal, Store
-from apm.core.task_review import implement_blocker, review_state
+from apm.core.task_review import Gate, implement_blocker, ready_gates, review_state
+from apm.core.timeline import builder, node_timeline
 from apm.core.views import all_nodes_view, level_json, node_history, node_ref, node_view, search
 from apm.runner.agents import AGENTS, MODES
 from apm.runner.auto import AutoQueue
@@ -127,6 +139,17 @@ class AcceptProposal(BaseModel):
     """The children to create, if you edited or trimmed the proposal. Default: all of them."""
 
 
+class AnswerReview(BaseModel):
+    review: str
+    """The review whose questions these answer: the latest one, or the answers are refused."""
+    answers: dict[int, str]
+    """Question number (from 0) → your answer. Leave out the ones you don't answer."""
+
+
+class IssueTask(BaseModel):
+    review: str
+
+
 class StartBatch(BaseModel):
     """Review all tasks, or Implement all, on a feature."""
 
@@ -139,6 +162,7 @@ class PatchSettings(BaseModel):
 
     features: dict[str, Scalar | None] = Field(default_factory=dict)
     automation: dict[str, Scalar | None] = Field(default_factory=dict)
+    runner: dict[str, Scalar | None] = Field(default_factory=dict)
 
 
 class Hub:
@@ -182,7 +206,9 @@ def create_app(
     store = Store(project.apm_dir)
     hub = Hub()
     runner = Runner(project, store, hub.publish)
+    prs = PrStatuses(project.code_dir)  # pull requests' state on GitHub, shared with the loop
     automation = AutoQueue(runner)
+    automation.prs = prs
     queue = automation.manual  # what you ask for at the feature level, waiting for room
 
     @contextlib.asynccontextmanager
@@ -240,12 +266,30 @@ def create_app(
         """
         return {**asdict(proposal), "split": is_split(store, proposal)}
 
+    def pr_view(node: Node) -> dict[str, Any] | None:
+        """What is known of a node's pull request on GitHub, without asking it."""
+        url = node.delivery.pr if node.delivery is not None else None
+        status = prs.known(url) if url else None
+        return asdict(status) if status is not None else None
+
     def node_detail(graph: Graph, node_id: NodeId) -> dict[str, Any]:
         state = graph.states[node_id]
         config, body = read_config(project.apm_dir), read_body(project.apm_dir, node_id)
         locked = under_review(project.apm_dir, node_id)
+        history = node_history(project, node_id)
+        building = (
+            builder(store, node_id, history)
+            if graph[node_id].status is Status.IN_PROGRESS
+            else None
+        )
         return {
             **node_view(graph, node_id),
+            "gate": ready_gates(
+                graph, store, partial(read_body, project.apm_dir), only=node_id
+            ).get(node_id),
+            "pr": pr_view(graph[node_id]),
+            "builder": asdict(building) if building is not None else None,
+            "timeline": [asdict(m) for m in node_timeline(store, graph, node_id, history)],
             "body": body,
             "under_review": locked,
             "review": review_state(graph, store, node_id, body, locked),
@@ -259,7 +303,7 @@ def create_app(
                 "waiting_on": [node_ref(graph, n) for n in state.waiting_on],
                 "children": [node_ref(graph, n) for n in graph.children(node_id)],
             },
-            "history": [asdict(h) for h in node_history(project, node_id)],
+            "history": [asdict(h) for h in history],
             "proposals": [
                 proposal_view(p) for p in store.list_proposals(node_id=node_id, status="pending")
             ],
@@ -267,6 +311,7 @@ def create_app(
             "eager": eager_view(store, config, graph, node_id),
             "cost": asdict(node_cost_view(project.apm_dir, graph, node_id)),
             "budget": budget_view(graph, node_id),
+            "feature_review": review_card(project, store, graph, node_id),
         }
 
     def budget_view(graph: Graph, node_id: NodeId) -> dict[str, Any] | None:
@@ -333,9 +378,14 @@ def create_app(
         problems: list[str] = []
         with contextlib.suppress(ApmError):  # a broken apm.yaml shows up everywhere else
             problems = override_problems(read_config(project.apm_dir), graph)
+        gated = gates(graph)
+        nodes = [
+            {**view, "pr": pr_view(graph[view["id"]]), "gate": gated.get(view["id"])}
+            for view in all_nodes_view(graph)
+        ]
         return {
             "head": rev_parse(project.apm_dir, "HEAD"),
-            "nodes": all_nodes_view(graph),
+            "nodes": nodes,
             "errors": [asdict(i) for i in report.errors],
             "warnings": [
                 *(asdict(i) for i in report.warnings),
@@ -343,10 +393,17 @@ def create_app(
             ],
         }
 
+    def gates(graph: Graph) -> dict[NodeId, Gate]:
+        """The ready tasks their review keeps from being built (`ready_gates`)."""
+        return ready_gates(graph, store, partial(read_body, project.apm_dir))
+
     @app.get("/api/graph")
     def get_graph(root: str | None = None) -> dict[str, Any]:
         graph = load_graph(project)
-        return level_json(graph, graph.resolve(root) if root else None)
+        level = level_json(graph, graph.resolve(root) if root else None)
+        gated = gates(graph)
+        level["nodes"] = [{**view, "gate": gated.get(view["id"])} for view in level["nodes"]]
+        return level
 
     @app.get("/api/nodes/{node}")
     def get_node(node: str) -> dict[str, Any]:
@@ -472,7 +529,9 @@ def create_app(
     @app.patch("/api/settings")
     def patch_settings(body: PatchSettings) -> dict[str, Any]:
         """Edits apm.yaml in place and commits it. A bad value is refused, and nothing changes."""
-        change = set_defaults(project, features=body.features, automation=body.automation)
+        change = set_defaults(
+            project, features=body.features, automation=body.automation, runner=body.runner
+        )
         return settings_view(change.config, load_graph(project))
 
     @app.patch("/api/nodes/{node}/settings")
@@ -507,6 +566,50 @@ def create_app(
         body = body or StartBatch()
         batch = implement_feature(queue, node_id, mode=body.mode, message=body.message)
         return batch_view(graph, batch)
+
+    # --- the feature review card ---
+
+    def review_step_of(node: str) -> tuple[Graph, NodeId]:
+        graph, node_id = locate(node)
+        step = review_subject(graph, node_id)[1]
+        if step is None:
+            raise CardError("this node has no feature review")
+        return graph, step
+
+    @app.post("/api/nodes/{node}/feature-review/answers", status_code=201)
+    async def answer_review(node: str, body: AnswerReview) -> dict[str, Any]:
+        """Sends your answers to the reviewer's questions: the review goes on in its
+        conversation, and the answers go into the feature's Decisions. A review with no
+        conversation to go on in (one recorded by hand) only records them: the next review
+        reads them there.
+        """
+        graph, step = review_step_of(node)
+        answers = prepare_answers(store, graph, body.review, body.answers)
+        if answers.record.node_id != step:
+            raise CardError("that review is about another feature")
+        running = store.list_runs(node_id=step, status="running")
+        if any(r.agent == FEATURE_REVIEWER for r in running):
+            raise CardError("the reviewer is still working: wait for its verdict")
+        run = None
+        if answers.record.run_id:
+            run = runner.continue_run(answers.record.run_id, answers.message)
+        record_answers(project, store, answers)
+        return {"run": asdict(run) if run is not None else None}
+
+    @app.post("/api/nodes/{node}/feature-review/issues/{issue}/task", status_code=201)
+    def issue_task(node: str, issue: int, body: IssueTask) -> dict[str, Any]:
+        """Adds a task to the feature for one of the review's issues."""
+        graph, step = review_step_of(node)
+        if store.get_feature_review(body.review).node_id != step:
+            raise CardError("that review is about another feature")
+        created = add_issue_task(project, store, graph, body.review, issue)
+        return node_detail(load_graph(project), created)
+
+    @app.post("/api/nodes/{node}/feature-review/pr")
+    def feature_pr(node: str) -> dict[str, Any]:
+        """Opens the feature's pull request, when automation left it to you."""
+        _, step = review_step_of(node)
+        return asdict(open_feature_pr(project, step))
 
     # --- the feature report ---
 
@@ -551,17 +654,46 @@ def create_app(
 
     @app.get("/api/runs")
     def list_runs(
-        node_id: str | None = None, scope: str | None = None, status: str | None = None
+        node_id: str | None = None,
+        scope: str | None = None,
+        status: str | None = None,
+        related: bool = False,
     ) -> list[dict[str, Any]]:
-        """`scope=project` lists the runs that are about the project as a whole."""
+        """`scope=project` lists the runs that are about the project as a whole. With `related`,
+        a node's list also has the conversations elsewhere that changed it, every turn of each.
+        """
         if status not in (None, "running", "succeeded", "failed", "cancelled"):
             return []
         where = PROJECT if scope == "project" else node_id
-        return [asdict(r) for r in store.list_runs(node_id=where, status=status, limit=500)]
+        runs = store.list_runs(node_id=where, status=status, limit=500)
+        if related and node_id:
+            runs += [r for r in related_runs(project, store, locate(node_id)[1]) if r not in runs]
+        return [asdict(r) for r in runs]
 
     @app.get("/api/runs/{run_id}")
     def get_run(run_id: str, after: int = 0) -> dict[str, Any]:
         return run_view(run_id, after)
+
+    @app.get("/api/nodes/{node}/pr")
+    def get_pr(node: str) -> dict[str, Any] | None:
+        """Where the node's pull request stands on GitHub, asked afresh if what is known is more
+        than half a minute old. Null if it has none, or GitHub can't be asked.
+        """
+        graph, node_id = locate(node)
+        delivery = graph[node_id].delivery
+        if delivery is None or not delivery.pr:
+            return None
+        status = prs.get(delivery.pr, max_age=30.0)
+        return asdict(status) if status is not None else None
+
+    @app.get("/api/runs/{run_id}/session")
+    def get_session(run_id: str) -> dict[str, Any]:
+        """The Claude Code session of `run_id`'s conversation, and the command that opens it."""
+        store.get_run(run_id)  # 404 for an unknown run
+        session = session_of(store, run_id)
+        if session is None:
+            return {"session_id": None, "cwd": None, "command": None}
+        return {"session_id": session.session_id, "cwd": session.cwd, "command": session.command}
 
     @app.post("/api/runs", status_code=201)
     async def start_run(body: StartRun) -> dict[str, Any]:
