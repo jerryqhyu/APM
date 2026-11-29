@@ -10,6 +10,7 @@ export function Outline({
   selected,
   root,
   running,
+  asking,
   proposed,
   onPick,
 }: {
@@ -17,6 +18,8 @@ export function Outline({
   selected: Set<string>;
   root: string | null;
   running: Set<string>;
+  /** Where Claude is waiting for your answer, and every node around it: so a closed feature shows it. */
+  asking: Set<string>;
   proposed: Set<string>;
   onPick: (id: string, additive: boolean) => void;
 }) {
@@ -70,7 +73,11 @@ export function Outline({
           )}
           <span className={cx("dot", `state-${state.key}`)} />
           <span className={cx("outline-title", node.status === "dropped" && "struck")}>{node.title}</span>
-          {running.has(node.id) && <Spinner />}
+          {asking.has(node.id) ? (
+            <span className="pulse" title="Claude is waiting for your answer" />
+          ) : (
+            running.has(node.id) && <Spinner />
+          )}
           {proposed.has(node.id) && <span className="badge proposal">●</span>}
           {node.children > 0 && (
             <span className="outline-count">

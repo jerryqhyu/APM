@@ -47,6 +47,7 @@ export function NodeList({
   top,
   selected,
   running,
+  asking,
   onSelect,
   onOpen,
 }: {
@@ -55,6 +56,7 @@ export function NodeList({
   top: boolean;
   selected: Set<string>;
   running: Set<string>;
+  asking: Set<string>;
   onSelect: (id: string, additive: boolean) => void;
   onOpen: (id: string) => void;
 }) {
@@ -134,7 +136,14 @@ export function NodeList({
             >
               <td>
                 <span className="list-title">{node.title}</span> <code className="handle">{node.handle}</code>
-                {running.has(node.id) && <span className="note"> · Claude is working</span>}
+                {asking.has(node.id) ? (
+                  <span className="badge needs-you">
+                    <span className="pulse" aria-hidden />
+                    Needs you
+                  </span>
+                ) : (
+                  running.has(node.id) && <span className="note"> · Claude is working</span>
+                )}
               </td>
               <td>
                 <StatePill node={node} />

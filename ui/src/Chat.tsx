@@ -54,7 +54,17 @@ function describeTool(block: Block): string {
 
 // --- one request: a permission prompt, a question, or a plan to approve ---
 
-function RequestCard({ request, onError }: { request: AgentRequest; onError: (text: string) => void }) {
+/** A request Claude is waiting on, to answer here: in the conversation, or at the top of a node's
+ * Details. `about` says which node's work asks, when it isn't the one in view. */
+export function RequestCard({
+  request,
+  onError,
+  about,
+}: {
+  request: AgentRequest;
+  onError: (text: string) => void;
+  about?: React.ReactNode;
+}) {
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState("");
   const questions = (request.input.questions as Question[] | undefined) ?? [];
@@ -85,7 +95,9 @@ function RequestCard({ request, onError }: { request: AgentRequest; onError: (te
       q.multiSelect ? picked(q).every((l) => q.options.some((o) => o.label === l)) : q.options.some((o) => o.label === answers[q.question]);
     return (
       <div className="request question">
-        <div className="request-head">Claude is asking</div>
+        <div className="request-head">
+          Claude is asking{about}
+        </div>
         {questions.map((q) => (
           <div key={q.question} className="question-block">
             <p className="question-text">
@@ -132,7 +144,10 @@ function RequestCard({ request, onError }: { request: AgentRequest; onError: (te
   const plan = typeof request.input.plan === "string" ? request.input.plan : null;
   return (
     <div className="request permission">
-      <div className="request-head">{isPlan ? "Claude has a plan and waits for your go-ahead" : "Claude asks permission"}</div>
+      <div className="request-head">
+        {isPlan ? "Claude has a plan and waits for your go-ahead" : "Claude asks permission"}
+        {about}
+      </div>
       {isPlan && plan ? (
         <Markdown text={plan} />
       ) : (

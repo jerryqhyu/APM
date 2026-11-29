@@ -2,6 +2,7 @@
 // haven't picked one.
 
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { RequestCard } from "./Chat";
 import { FeatureReportSection } from "./FeatureReport";
 import { FeatureReviewSection } from "./FeatureReview";
 import { EagerSection, eagerFeature } from "./Eager";
@@ -10,6 +11,7 @@ import { TagEditor } from "./NodeList";
 import { FeatureSettingsSection } from "./Settings";
 import type {
   AgentRequest,
+  Asked,
   Batch,
   Gate,
   FeatureSettings,
@@ -61,9 +63,26 @@ const REVIEW_LABEL: Record<string, string> = {
   stale: "Changed since its last review: run Review task again.",
 };
 
-export function NodeDetails({ detail, nodes, actions }: { detail: NodeDetail; nodes: NodeView[]; actions: DetailActions }) {
+export function NodeDetails({
+  detail,
+  nodes,
+  actions,
+  asking = [],
+  askingNodes = new Set(),
+  onError,
+}: {
+  detail: NodeDetail;
+  nodes: NodeView[];
+  actions: DetailActions;
+  /** What Claude is waiting on you for, here or on anything inside this node. */
+  asking?: Asked[];
+  /** The nodes whose work is waiting on you. */
+  askingNodes?: Set<string>;
+  onError?: (text: string) => void;
+}) {
   const review = detail.review;
   const card = detail.feature_review;
+  const titleOf = (id: string) => nodes.find((n) => n.id === id)?.title ?? "a node";
   const eager = eagerFeature(detail);
   return (
     <article className="details">
@@ -92,11 +111,33 @@ export function NodeDetails({ detail, nodes, actions }: { detail: NodeDetail; no
         {detail.under_review && <span className="badge warn">Under review</span>}
       </div>
       <TagEditor key={`tags-${detail.id}`} tags={detail.tags} onSave={(tags) => actions.patch({ tags })} />
+      {/* First of all: Claude is stopped until you answer. Answer here, or in the conversation. */}
+      {asking.map(({ request, node }) => (
+        <div key={request.id} className="asking">
+          <RequestCard
+            request={request}
+            onError={onError ?? (() => undefined)}
+            about={
+              node !== detail.id && (
+                <>
+                  {" about "}
+                  <button className="link" onClick={() => actions.goTo(node)}>
+                    “{titleOf(node)}”
+                  </button>
+                </>
+              )
+            }
+          />
+          <button className="link asking-conversation" onClick={() => actions.openRun(request.run_id)}>
+            Open the conversation
+          </button>
+        </div>
+      ))}
       {/* On the feature, while its tasks are still being built, the feature's own card says it all. */}
       {card && (detail.kind === "review" || card.next.key !== "waiting") && (
         <FeatureReviewSection card={card} here={detail.id} nodes={nodes} actions={actions} />
       )}
-      <NextStep detail={detail} nodes={nodes} actions={actions} />
+      <NextStep detail={detail} nodes={nodes} actions={actions} askingNodes={askingNodes} />
 
       {detail.proposals.filter((p) => p.id !== card?.proposal?.id).map((proposal) => (
         <div key={proposal.id} className="callout proposal">
@@ -222,12 +263,22 @@ const REVIEW_SHORT: Record<string, string> = {
 };
 
 /** The most useful thing to know about a node now, and the one thing to do next, by its state. */
-function NextStep({ detail, nodes, actions }: { detail: NodeDetail; nodes: NodeView[]; actions: DetailActions }) {
+function NextStep({
+  detail,
+  nodes,
+  actions,
+  askingNodes,
+}: {
+  detail: NodeDetail;
+  nodes: NodeView[];
+  actions: DetailActions;
+  askingNodes: Set<string>;
+}) {
   const state = stateOf(detail);
   if (detail.kind === "review") return null; // a review step says what it waits on in its own sections
   const pr = detail.delivery?.pr ?? null;
 
-  if (detail.children > 0) return <FeatureStep detail={detail} nodes={nodes} actions={actions} />;
+  if (detail.children > 0) return <FeatureStep detail={detail} nodes={nodes} actions={actions} askingNodes={askingNodes} />;
 
   if (state.key === "blocked") {
     return (
@@ -356,7 +407,17 @@ function NotReviewed({ detail, gate, actions, label }: { detail: NodeDetail; gat
 }
 
 /** A feature's tasks, by what each needs from you, and Implement all ready tasks. */
-function FeatureStep({ detail, nodes, actions }: { detail: NodeDetail; nodes: NodeView[]; actions: DetailActions }) {
+function FeatureStep({
+  detail,
+  nodes,
+  actions,
+  askingNodes,
+}: {
+  detail: NodeDetail;
+  nodes: NodeView[];
+  actions: DetailActions;
+  askingNodes: Set<string>;
+}) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Batch | null>(null);
@@ -373,10 +434,13 @@ function FeatureStep({ detail, nodes, actions }: { detail: NodeDetail; nodes: No
     return false;
   };
   const tasks = nodes.filter((n) => n.children === 0 && n.kind !== "review" && inside(n));
-  const by = (key: string) => tasks.filter((n) => stateOf(n).key === key);
+  // A task Claude is stopped on, waiting for your answer, is listed first, and only there.
+  const waitingOnYou = tasks.filter((n) => askingNodes.has(n.id));
+  const by = (key: string) => tasks.filter((n) => stateOf(n).key === key && !askingNodes.has(n.id));
   const ready = [...by("ready"), ...by("stacked")];
   const unreviewed = by("unreviewed");
   const groups: [string, NodeView[]][] = [
+    ["Waiting for your answer: Claude is stopped until you reply", waitingOnYou],
     ["Waiting for your PR review", by("review")],
     ["Not reviewed: they need a passing task review before they can be built", unreviewed],
     ["Ready to build", ready],

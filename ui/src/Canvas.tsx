@@ -54,6 +54,8 @@ type PlanData = {
   node: NodeView;
   selected: boolean;
   running: boolean;
+  /** Claude is waiting for your answer here, or on something inside. */
+  asking: boolean;
   proposed: boolean;
   entangled: boolean;
   relation: Relation;
@@ -63,7 +65,7 @@ type PortData = { port: LevelPort; relation: Relation };
 type RouteData = { points?: Point[] };
 
 const PlanCard = memo(function PlanCard({ data }: NodeProps<Node<PlanData>>) {
-  const { node, selected, running, proposed, entangled, relation } = data;
+  const { node, selected, running, asking, proposed, entangled, relation } = data;
   const state = stateOf(node);
   const percent = node.progress.total ? (100 * node.progress.done) / node.progress.total : 0;
   return (
@@ -73,6 +75,7 @@ const PlanCard = memo(function PlanCard({ data }: NodeProps<Node<PlanData>>) {
         `state-${state.key}`,
         selected && "selected",
         entangled && "entangled",
+        asking && "asking",
         node.kind === "decision" && "decision",
         node.kind === "review" && "review-step",
         relation && `rel-${relation}`,
@@ -83,7 +86,14 @@ const PlanCard = memo(function PlanCard({ data }: NodeProps<Node<PlanData>>) {
       <div className="card-top">
         <StatePill node={node} />
         <span className="card-badges">
-          {running && <Spinner />}
+          {asking ? (
+            <span className="badge needs-you" title="Claude is waiting for your answer: see Details">
+              <span className="pulse" aria-hidden />
+              Needs you
+            </span>
+          ) : (
+            running && <Spinner />
+          )}
           {proposed && <span className="badge proposal">proposal</span>}
           {node.dropped_deps.length > 0 && (
             <span className="badge warn" title="Depends on a dropped node">
@@ -191,6 +201,8 @@ export interface CanvasProps {
   /** Every selected node. Shift-click or ⌘/ctrl-click adds to the selection. */
   selected: Set<string>;
   running: Set<string>;
+  /** Where Claude is waiting for your answer: the nodes, and every node around them. */
+  asking: Set<string>;
   proposals: Proposal[];
   onSelect: (id: string | null, additive: boolean) => void;
   onOpen: (id: string) => void;
@@ -220,6 +232,7 @@ function CanvasInner({
   level,
   selected,
   running,
+  asking,
   proposals,
   onSelect,
   onOpen,
@@ -373,6 +386,7 @@ function CanvasInner({
         node,
         selected: selected.has(node.id),
         running: running.has(node.id),
+        asking: asking.has(node.id),
         proposed: proposedOn.has(node.id),
         entangled: entangled.has(node.id),
         relation: relationOf(node.id),
@@ -396,7 +410,7 @@ function CanvasInner({
     }
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [level.nodes, ports, proposal, positions, selected, running, proposedOn, entangled, up, down, lit]);
+  }, [level.nodes, ports, proposal, positions, selected, running, asking, proposedOn, entangled, up, down, lit]);
 
   const edges = useMemo<Edge[]>(() => {
     const arrow = { type: MarkerType.ArrowClosed, width: 16, height: 16 };
@@ -520,6 +534,7 @@ function CanvasInner({
           top={!level.root}
           selected={selected}
           running={running}
+          asking={asking}
           onSelect={(id, additive) => onSelect(id, additive)}
           onOpen={onOpen}
         />

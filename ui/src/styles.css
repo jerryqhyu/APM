@@ -3490,3 +3490,153 @@ button.primary:disabled {
   overflow: auto;
   border-top: 1px solid var(--border-muted);
 }
+
+/* --- Claude is waiting for your answer ---
+
+   It is stopped until you reply, so it shows everywhere: a tinted "Needs you" capsule in the top
+   bar, a badge on the node's card and list row, a dot in the outline and on the Chat tab, the
+   question itself at the top of the node's Details (and its feature's), and the browser tab's
+   title. The dot pulses, gently. */
+
+.pulse {
+  position: relative;
+  flex: none;
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.pulse::after {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  animation: pulse 1.8s ease-out infinite;
+}
+
+@keyframes pulse {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.6);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse::after {
+    animation: none;
+  }
+}
+
+/* The top bar's capsule: tinted glass, like a primary action (more specific than the clear glass
+   of the other capsules). */
+.topbar .menu-button.needs-you {
+  gap: 7px;
+  color: var(--accent-fg-on);
+  font-weight: 600;
+  background-color: var(--accent-emphasis);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 26%), rgb(255 255 255 / 0%) 60%);
+  border-color: color-mix(in srgb, var(--accent-emphasis) 75%, black);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 40%),
+    0 1px 2px rgb(15 23 42 / 18%),
+    0 4px 14px color-mix(in srgb, var(--accent-emphasis) 35%, transparent);
+}
+
+.topbar .menu-button.needs-you:hover:not(:disabled) {
+  background-color: var(--accent-emphasis);
+  filter: brightness(1.08);
+}
+
+.topbar .menu-button.needs-you .pulse,
+.topbar .menu-button.needs-you .pulse::after {
+  background-color: #fff;
+  border-color: #fff;
+}
+
+.topbar .menu-button.needs-you .pulse::after {
+  background: none;
+}
+
+.badge {
+  white-space: nowrap;
+}
+
+/* On a card, the badge takes the handle's place: the top row stays one line. */
+.card.asking .card-top .handle {
+  display: none;
+}
+
+.badge.needs-you {
+  gap: 5px;
+  color: var(--accent);
+  font-weight: 600;
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: var(--accent-subtle);
+}
+
+.badge.needs-you .pulse {
+  width: 6px;
+  height: 6px;
+}
+
+.card.asking {
+  border-color: var(--accent);
+  box-shadow:
+    0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent),
+    0 6px 18px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+.outline-row .pulse,
+.tab .pulse {
+  width: 7px;
+  height: 7px;
+}
+
+.tab .pulse {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+
+/* In Details: the question, then a way to its conversation. */
+.asking {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.asking-conversation {
+  align-self: flex-start;
+  font-size: 12.5px;
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.toast-action {
+  flex: none;
+  padding: 1px 12px;
+  border: none;
+  border-radius: 999px;
+  color: var(--fg);
+  background: var(--bg);
+  font-weight: 600;
+}
+
+@supports (corner-shape: squircle) {
+  .pulse,
+  .pulse::after,
+  .toast-action {
+    corner-shape: round;
+  }
+}
