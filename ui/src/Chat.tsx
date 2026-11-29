@@ -2,7 +2,7 @@
 // shows up here, so this is also where you watch a decomposition or an implementation, answer
 // what Claude asks, and approve or refuse what it wants to do.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, query } from "./api";
 import { useLiveEvents } from "./live";
 import { Markdown } from "./Markdown";
@@ -223,51 +223,24 @@ function Turn({
     run.prompt.startsWith("A reviewer looked at your breakdown") ||
     (run.agent === "apm-feature-reporter" && !run.parent_run);
   const label = automatic ? "APM" : "You";
+  const items = useMemo(() => groupTools(itemsOf(events)), [events]);
   return (
     <div className="turn">
       <Said who={label} agent={first || automatic ? run.agent : null} text={typedText(run)} />
-      {events.map((event) => {
-        const kind = event.data.type;
-        if (kind === "assistant") {
-          return blocksOf(event).map((block, i) => {
-            if (block.type === "text" && block.text?.trim()) {
-              return <Markdown key={`${event.seq}-${i}`} text={block.text} className="claude-said" />;
-            }
-            if (block.type === "tool_use" && block.name !== "AskUserQuestion" && block.name !== "ExitPlanMode") {
-              if (block.name === "StructuredOutput") {
-                return (
-                  <div key={`${event.seq}-${i}`} className="did answered">
-                    Returned its answer
-                  </div>
-                );
-              }
-              return (
-                <details key={`${event.seq}-${i}`} className="did">
-                  <summary>
-                    <span className="tool-name">{toolName(block.name)}</span>
-                    <span className="tool-what">{describeTool(block)}</span>
-                  </summary>
-                  <pre>{textOf(block.input, true)}</pre>
-                </details>
-              );
-            }
-            return null;
-          });
+      {items.map((item, i) => {
+        if (item.kind === "tools") {
+          return <ToolGroup key={item.key} tools={item.tools} live={run.status === "running" && i === items.length - 1} />;
         }
-        if (kind === "user") {
-          return blocksOf(event).map((block, i) =>
-            block.type === "tool_result" && block.is_error ? (
-              <details key={`${event.seq}-${i}`} className="did failed">
-                <summary>
-                  <span className="tool-name">did not work</span>
-                  <span className="tool-what">{oneLine(block.content)}</span>
-                </summary>
-                <pre>{textOf(block.content, true)}</pre>
-              </details>
-            ) : null,
+        if (item.kind === "text") return <Markdown key={item.key} text={item.text} className="claude-said" />;
+        if (item.kind === "answered") {
+          return (
+            <div key={item.key} className="did answered">
+              Returned its answer
+            </div>
           );
         }
-        if (kind === "apm_request") {
+        const event = item.event;
+        if (event.data.type === "apm_request") {
           const request = event.data as unknown as AgentRequest;
           const outcome = answered.get(request.id);
           if (!outcome && run.status === "running") {
@@ -283,22 +256,125 @@ function Turn({
             </div>
           );
         }
-        if (kind === "apm_notice") {
-          // A line from APM itself, after the agent's turn: e.g. the pull request it opened.
-          const level = String(event.data.level ?? "info");
-          return (
-            <div key={event.seq} className={cx("apm-notice", level === "warning" && "warn")}>
-              <span className="apm-notice-who">APM</span>
-              <Markdown text={String(event.data.text ?? "")} />
-            </div>
-          );
-        }
-        return null;
+        // A line from APM itself, after the agent's turn: e.g. the pull request it opened.
+        const level = String(event.data.level ?? "info");
+        return (
+          <div key={event.seq} className={cx("apm-notice", level === "warning" && "warn")}>
+            <span className="apm-notice-who">APM</span>
+            <Markdown text={String(event.data.text ?? "")} />
+          </div>
+        );
       })}
       {!loaded && <p className="empty">Loading…</p>}
       {run.status === "failed" && <div className="turn-error">This didn’t finish: {run.error ?? "no reason given"}</div>}
       {run.status === "cancelled" && <div className="turn-note">Stopped before it finished.</div>}
     </div>
+  );
+}
+
+// --- what a turn shows, in order; consecutive tool calls are one group ---
+
+type Item =
+  | { kind: "text"; key: string; text: string }
+  | { kind: "tool"; key: string; block: Block }
+  /** A tool call that failed: shown with the calls around it. */
+  | { kind: "failed"; key: string; block: Block }
+  | { kind: "answered"; key: string }
+  /** A request (permission, question, plan) or a notice from APM. */
+  | { kind: "event"; key: string; event: RunEvent };
+
+type ToolItem = Extract<Item, { kind: "tool" | "failed" }>;
+
+type Shown = Exclude<Item, ToolItem> | { kind: "tools"; key: string; tools: ToolItem[] };
+
+/** What a turn's events show: its text, tool calls, requests and notices. Tool results that
+ * worked and other bookkeeping show nothing. */
+function itemsOf(events: RunEvent[]): Item[] {
+  const items: Item[] = [];
+  for (const event of events) {
+    const kind = event.data.type;
+    if (kind === "assistant" || kind === "user") {
+      blocksOf(event).forEach((block, i) => {
+        const key = `${event.seq}-${i}`;
+        if (kind === "assistant" && block.type === "text" && block.text?.trim()) items.push({ kind: "text", key, text: block.text });
+        else if (kind === "assistant" && block.type === "tool_use" && block.name !== "AskUserQuestion" && block.name !== "ExitPlanMode") {
+          items.push(block.name === "StructuredOutput" ? { kind: "answered", key } : { kind: "tool", key, block });
+        } else if (kind === "user" && block.type === "tool_result" && block.is_error) items.push({ kind: "failed", key, block });
+      });
+    } else if (kind === "apm_request" || kind === "apm_notice") {
+      items.push({ kind: "event", key: String(event.seq), event });
+    }
+  }
+  return items;
+}
+
+function groupTools(items: Item[]): Shown[] {
+  const shown: Shown[] = [];
+  for (const item of items) {
+    if (item.kind !== "tool" && item.kind !== "failed") {
+      shown.push(item);
+      continue;
+    }
+    const before = shown.at(-1);
+    if (before?.kind === "tools") before.tools.push(item);
+    else shown.push({ kind: "tools", key: item.key, tools: [item] });
+  }
+  return shown;
+}
+
+/** A run of tool calls, closed: how many, which tools, and what failed. Open, each call, with its
+ * input. While it is the turn's latest step, it says what Claude is doing now. */
+function ToolGroup({ tools, live }: { tools: ToolItem[]; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  const calls = tools.filter((t): t is Extract<Item, { kind: "tool" }> => t.kind === "tool");
+  const failed = tools.length - calls.length;
+  const tally = new Map<string, number>();
+  for (const call of calls) tally.set(toolName(call.block.name), (tally.get(toolName(call.block.name)) ?? 0) + 1);
+  const most = [...tally].sort((a, b) => b[1] - a[1]);
+  const latest = calls.at(-1);
+  return (
+    <details className={cx("tool-group", live && "live")} open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>
+        {live && <Spinner />}
+        <span className="tool-count">
+          {live && latest
+            ? `${toolName(latest.block.name)} ${describeTool(latest.block)}`
+            : `Used ${calls.length === 1 ? "1 tool" : `${calls.length} tools`}`}
+        </span>
+        <span className="tool-tally">
+          {most
+            .slice(0, 4)
+            .map(([name, n]) => (n > 1 ? `${name} ${n}` : name))
+            .join(" · ")}
+          {most.length > 4 ? " · …" : ""}
+        </span>
+        {failed > 0 && <span className="tool-failed">{failed} failed</span>}
+      </summary>
+      {/* Only drawn while open: a turn may have a thousand. */}
+      {open && (
+        <div className="tool-list">
+          {tools.map((tool) =>
+            tool.kind === "tool" ? (
+              <details key={tool.key} className="did">
+                <summary>
+                  <span className="tool-name">{toolName(tool.block.name)}</span>
+                  <span className="tool-what">{describeTool(tool.block)}</span>
+                </summary>
+                <pre>{textOf(tool.block.input, true)}</pre>
+              </details>
+            ) : (
+              <details key={tool.key} className="did failed">
+                <summary>
+                  <span className="tool-name">did not work</span>
+                  <span className="tool-what">{oneLine(tool.block.content)}</span>
+                </summary>
+                <pre>{textOf(tool.block.content, true)}</pre>
+              </details>
+            ),
+          )}
+        </div>
+      )}
+    </details>
   );
 }
 
@@ -400,6 +476,24 @@ export function Chat({
   // Runs that are waiting on an answer from you.
   const [requestsWaiting, setRequestsWaiting] = useState<Set<string>>(new Set());
   const end = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLTextAreaElement>(null);
+  // The composer floats over the end of the conversation: the end keeps as much room free.
+  const [composerHeight, setComposerHeight] = useState(0);
+  useLayoutEffect(() => {
+    const box = composer.current;
+    if (!box) return;
+    const measure = new ResizeObserver(() => setComposerHeight(box.offsetHeight));
+    measure.observe(box);
+    return () => measure.disconnect();
+  }, []);
+  // The field starts one line tall and grows with what you type, up to 40% of the window.
+  useLayoutEffect(() => {
+    const box = field.current;
+    if (!box) return;
+    box.style.height = "auto";
+    box.style.height = `${Math.min(box.scrollHeight, window.innerHeight * 0.4)}px`;
+  }, [message]);
   const key = context.nodeId ?? "project";
 
   // A node's conversations include those elsewhere that changed it: a chat about the whole plan
@@ -507,7 +601,7 @@ export function Chat({
   };
 
   return (
-    <section className="chat" aria-label="Conversation">
+    <section className="chat" aria-label="Conversation" style={{ "--composer-h": `${composerHeight}px` } as React.CSSProperties}>
       <div className="threads" role="tablist" aria-label="Conversations">
         <button
           role="tab"
@@ -563,10 +657,10 @@ export function Chat({
             </div>
           </div>
         )}
-        <div ref={end} />
+        <div ref={end} className="chat-end" />
       </div>
 
-      <div className="composer">
+      <div className="composer" ref={composer}>
         {thread && elsewhere(thread) && !running && (
           <div className="turn-note">
             <span>This conversation is about {whereOf(thread)}; it changed this node. Your reply continues it.</span>
@@ -584,7 +678,8 @@ export function Chat({
           </div>
         )}
         <textarea
-          rows={2}
+          ref={field}
+          rows={1}
           value={message}
           placeholder={
             waiting

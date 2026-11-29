@@ -13,7 +13,11 @@
   /* The logo, on no background: white letters in the dark, black in the light (src/Logo.tsx). */
   --logo-word: light-dark(#111318, #f5f1e8);
   --logo-white: light-dark(#ffffff, #f5f1e8);
-  --panel-radius: 12px;
+  /* Corners, from small to large. Where the browser can draw squircles (`corner-shape`), each is a
+     little larger, as a squircle of the same radius looks tighter: see the end of this file. */
+  --radius: 8px;
+  --radius-card: 12px;
+  --panel-radius: 16px;
   --border: light-dark(#d0d7de, #363636);
   --border-muted: light-dark(#e3e7eb, #272727);
   --fg: light-dark(#1f2328, #ececec);
@@ -38,7 +42,6 @@
   --neutral: light-dark(#818b98, #737373);
   --shadow-sm: 0 1px 0 rgb(31 35 40 / 4%);
   --shadow: 0 1px 3px rgb(31 35 40 / 12%), 0 8px 24px rgb(66 74 83 / 12%);
-  --radius: 6px;
   --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica,
     Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas,
@@ -502,6 +505,8 @@ main,
 .side {
   min-width: 0;
   min-height: 0;
+  /* Nothing inside paints over the rounded corners: a menu that opens in a panel fits in it. */
+  overflow: clip;
   border: 1px solid var(--border);
   border-radius: var(--panel-radius);
   box-shadow: 0 1px 2px rgb(31 35 40 / 6%);
@@ -704,7 +709,7 @@ body.resizing {
   overflow: auto;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-card);
   box-shadow: var(--shadow);
   padding: 6px;
 }
@@ -1216,6 +1221,8 @@ main {
   display: flex;
   flex-direction: column;
   background: var(--bg);
+  /* For the Actions menu, which keeps inside the panel: see .actions-pop. */
+  container-type: inline-size;
 }
 
 .side-head {
@@ -1227,7 +1234,6 @@ main {
   padding-right: 12px;
   background: var(--bg-subtle);
   border-bottom: 1px solid var(--border);
-  border-radius: calc(var(--panel-radius) - 1px) calc(var(--panel-radius) - 1px) 0 0;
 }
 
 .side-head .tabs {
@@ -1250,7 +1256,7 @@ main {
 }
 
 .actions-pop {
-  width: min(480px, calc(100vw - 32px));
+  width: min(480px, calc(100cqw - 24px));
   max-height: calc(100vh - 72px);
   padding: 0;
 }
@@ -1416,7 +1422,7 @@ main {
   max-width: 88%;
   background: var(--accent-subtle);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  border-radius: 12px 12px 4px 12px;
+  border-radius: var(--radius-card) var(--radius-card) 4px var(--radius-card);
   padding: 6px 12px 8px;
 }
 
@@ -1587,7 +1593,7 @@ main {
   margin: 6px 0;
   padding: 6px 10px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   font-size: 13px;
 }
 
@@ -1968,9 +1974,10 @@ main {
   max-height: 80vh;
   display: flex;
   flex-direction: column;
+  overflow: clip;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--panel-radius);
   box-shadow: var(--shadow);
 }
 
@@ -2503,7 +2510,7 @@ button.tag:hover:not(:disabled) {
   padding: 12px 14px;
   border: 1px solid var(--c, var(--border));
   border-left-width: 4px;
-  border-radius: 10px;
+  border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--c-subtle, var(--bg-subtle)) 60%, var(--bg));
 }
 
@@ -2997,4 +3004,389 @@ button.toggle:hover:not(:disabled) {
 
 button.toggle.on:hover:not(:disabled) {
   background: var(--accent-emphasis);
+}
+
+/* --- material: Liquid Glass, for the controls that float over content ---
+
+   Apple's guidance (developer.apple.com, "Adopting Liquid Glass"): glass is "a distinct
+   functional layer for controls and navigation elements" that "floats above the content layer".
+   Use it sparingly, on the most important controls; never in the content layer itself, and never
+   glass on glass. Primary actions use the prominent, tinted kind. With reduced transparency or
+   increased contrast it gives way to solid colours.
+
+   Here: the top bar's controls, the plan's toolbar and zoom buttons over the graph, the chat's
+   composer over the conversation, menus and dialogs, and primary buttons (tinted). Panels, cards
+   and the Details are content: they stay solid. */
+
+:root {
+  --glass-tint: light-dark(rgb(255 255 255 / 60%), rgb(44 44 46 / 50%));
+  /* Menus and dialogs hold text: a little more of the tint, for legibility. */
+  --glass-tint-strong: light-dark(rgb(255 255 255 / 80%), rgb(36 36 38 / 78%));
+  /* The light caught along the top edge, and the rim around it. */
+  --glass-shine: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 9%));
+  --glass-rim: light-dark(rgb(255 255 255 / 90%), rgb(255 255 255 / 18%));
+  --glass-rim-soft: light-dark(rgb(255 255 255 / 40%), rgb(255 255 255 / 6%));
+  /* A hairline that keeps the edge visible on any background. */
+  --glass-edge: light-dark(rgb(15 23 42 / 13%), rgb(0 0 0 / 65%));
+  --glass-lift: 0 1px 2px light-dark(rgb(15 23 42 / 8%), rgb(0 0 0 / 40%)),
+    0 8px 24px light-dark(rgb(15 23 42 / 10%), rgb(0 0 0 / 45%));
+  --glass-filter: blur(18px) saturate(180%);
+  /* The lens over the chosen item of a glass group. */
+  --glass-lens: light-dark(rgb(255 255 255 / 85%), rgb(255 255 255 / 14%));
+}
+
+.glass,
+.topbar .menu-button,
+.topbar .search input,
+.canvas-bar .nav-buttons,
+.canvas-bar .crumbs,
+.canvas-bar .segmented,
+.react-flow__controls,
+.relation-legend,
+.composer,
+.menu-list,
+.modal {
+  background-color: var(--glass-tint);
+  background-image: linear-gradient(180deg, var(--glass-shine), transparent 60%);
+  -webkit-backdrop-filter: var(--glass-filter);
+  backdrop-filter: var(--glass-filter);
+  border: 1px solid var(--glass-edge);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 0 0 1px var(--glass-rim-soft),
+    var(--glass-lift);
+}
+
+.menu-list,
+.modal {
+  background-color: var(--glass-tint-strong);
+}
+
+/* A dialog is a sheet over the app: the app shows through it, dimmed less than before. */
+.modal-backdrop {
+  background: light-dark(rgb(15 23 42 / 22%), rgb(0 0 0 / 45%));
+}
+
+.modal > header,
+.modal > footer {
+  background: transparent;
+}
+
+/* The top bar's controls are capsules. */
+.topbar .menu-button,
+.topbar .search input {
+  border-radius: 999px;
+  height: 30px;
+  padding: 0 14px;
+}
+
+.topbar .menu-button.icon-button {
+  width: 30px;
+  padding: 0;
+}
+
+.topbar .menu-button:hover:not(:disabled) {
+  background-color: light-dark(rgb(255 255 255 / 82%), rgb(70 70 74 / 60%));
+}
+
+.topbar .menu-button.on,
+.topbar .menu-button[aria-expanded="true"] {
+  background-color: var(--glass-lens);
+}
+
+/* Glass groups over the graph: the items inside are clear, and the chosen one sits under a lens. */
+.canvas-bar .nav-buttons,
+.canvas-bar .crumbs,
+.canvas-bar .segmented {
+  height: 32px;
+  align-items: center;
+  padding: 2px;
+  border-radius: 999px;
+}
+
+.canvas-bar .nav-buttons button,
+.canvas-bar .crumbs button,
+.canvas-bar .segmented button {
+  height: 26px;
+  margin: 0;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  box-shadow: none;
+}
+
+.canvas-bar .crumbs .crumb {
+  padding: 0 10px;
+}
+
+.canvas-bar .nav-buttons button:hover:not(:disabled),
+.canvas-bar .crumbs button:hover:not(:disabled),
+.canvas-bar .segmented button:hover:not(:disabled) {
+  background: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 8%));
+}
+
+.canvas-bar .segmented button {
+  padding: 0 14px;
+}
+
+.canvas-bar .segmented button.on {
+  background: var(--glass-lens);
+  color: var(--fg);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    0 1px 3px light-dark(rgb(15 23 42 / 14%), rgb(0 0 0 / 50%));
+}
+
+.react-flow__controls {
+  border-radius: var(--radius-card);
+  overflow: clip;
+}
+
+.react-flow__controls-button {
+  background: transparent;
+  border-bottom-color: var(--glass-edge);
+}
+
+.react-flow__controls-button:hover {
+  background: light-dark(rgb(255 255 255 / 55%), rgb(255 255 255 / 8%));
+}
+
+.relation-legend {
+  border-radius: 999px;
+}
+
+/* Prominent glass: the primary action, tinted, with the same light along its top edge. */
+button.primary,
+a.button.primary,
+.menu-button.accent {
+  background-color: var(--accent-emphasis);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 26%), rgb(255 255 255 / 0%) 60%);
+  border-color: color-mix(in srgb, var(--accent-emphasis) 75%, black);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 40%),
+    inset 0 -1px 0 rgb(0 0 0 / 12%),
+    0 1px 2px rgb(15 23 42 / 18%),
+    0 4px 12px color-mix(in srgb, var(--accent-emphasis) 28%, transparent);
+}
+
+button.primary:disabled {
+  box-shadow: none;
+}
+
+/* The composer floats over the end of the conversation, which scrolls on under it. The space it
+   takes is kept free at the end (--composer-h, measured in Chat.tsx). */
+.chat {
+  position: relative;
+}
+
+.chat-end {
+  flex: none;
+  height: calc(var(--composer-h, 120px) + 10px);
+}
+
+/* The scroll edge: the conversation fades as it goes under the composer, so nothing reads through
+   the gap around it. */
+.chat::after {
+  content: "";
+  position: absolute;
+  z-index: 3;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: calc(var(--composer-h, 120px) + 28px);
+  pointer-events: none;
+  background: linear-gradient(
+    to bottom,
+    transparent,
+    color-mix(in srgb, var(--bg) 70%, transparent) 45%,
+    var(--bg) 100%
+  );
+}
+
+.composer {
+  position: absolute;
+  z-index: 4;
+  left: 10px;
+  right: 10px;
+  bottom: 10px;
+  padding: 10px 12px 10px;
+  gap: 6px;
+  border-radius: var(--radius-card);
+}
+
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+  box-shadow:
+    inset 0 1px 0 var(--glass-rim),
+    inset 0 0 0 1px var(--glass-rim-soft),
+    0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent),
+    var(--glass-lift);
+}
+
+/* The field is the composer itself: it grows with what you type, up to 40% of the window. */
+.composer textarea {
+  min-height: 26px;
+  max-height: 40vh;
+  padding: 2px 2px;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  overflow-y: auto;
+  line-height: 1.5;
+}
+
+.composer .mode select {
+  background: transparent;
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass-tint: var(--bg);
+    --glass-tint-strong: var(--bg);
+    --glass-shine: transparent;
+    --glass-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --glass-tint: var(--bg);
+    --glass-tint-strong: var(--bg);
+    --glass-shine: transparent;
+    --glass-filter: none;
+    --glass-edge: var(--fg-muted);
+  }
+}
+
+/* --- shape: squircles ---
+
+   Where the browser can draw them, every rounded rectangle is a squircle: its curve eases into the
+   straight edge instead of meeting it at a point, as on Apple's devices. A squircle looks tighter
+   than a circle arc of the same radius, so the radii grow a little. Circles and capsules stay
+   round. Elsewhere, the corners are plain arcs at the radii above. */
+
+@supports (corner-shape: squircle) {
+  :root {
+    --radius: 10px;
+    --radius-card: 16px;
+    --panel-radius: 22px;
+  }
+
+  *,
+  *::before,
+  *::after {
+    corner-shape: squircle;
+  }
+
+  .dot,
+  .live,
+  .spinner,
+  .toggle,
+  .toggle-knob,
+  .criterion-mark,
+  .timeline-dot,
+  .pill,
+  .badge,
+  .port,
+  .tab-sub,
+  .thread-chip,
+  .severity,
+  .chip,
+  .tag,
+  .verdict,
+  .choice,
+  .grip::after,
+  .topbar .menu-button,
+  .topbar .search input,
+  .canvas-bar .nav-buttons,
+  .canvas-bar .nav-buttons button,
+  .canvas-bar .crumbs,
+  .canvas-bar .crumbs button,
+  .canvas-bar .segmented,
+  .canvas-bar .segmented button,
+  .relation-legend {
+    corner-shape: round;
+  }
+}
+
+/* --- chat: a run of tool calls, as one closed line --- */
+
+.tool-group {
+  border: 1px solid var(--border-muted);
+  border-radius: var(--radius);
+  background: var(--bg-subtle);
+  font-size: 12.5px;
+}
+
+.tool-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 10px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  list-style: none;
+}
+
+.tool-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.tool-group > summary::before {
+  content: "›";
+  flex: none;
+  width: 10px;
+  font-size: 14px;
+  line-height: 1;
+  transition: rotate 0.12s;
+}
+
+.tool-group[open] > summary::before {
+  rotate: 90deg;
+}
+
+.tool-group > summary:hover {
+  color: var(--fg);
+}
+
+.tool-count {
+  flex: none;
+  max-width: 60%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--fg);
+}
+
+.tool-group.live .tool-count {
+  font-weight: 500;
+}
+
+.tool-tally {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.tool-failed {
+  flex: none;
+  color: var(--bad);
+  font-weight: 600;
+}
+
+.tool-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px 8px 8px 26px;
+  max-height: 50vh;
+  overflow: auto;
+  border-top: 1px solid var(--border-muted);
 }
