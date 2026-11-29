@@ -168,6 +168,8 @@ export interface NodeDetail extends NodeView {
   settings: NodeSettings;
   /** A feature's eager build, or a task's place in one; null when eager mode doesn't apply. */
   eager: EagerFeature | EagerTaskInfo | null;
+  /** The feature at or above it whose budget has paused automation, as of the last scan. */
+  budget: { feature: NodeRef; budget_usd: number; spent_usd: number } | null;
 }
 
 // --- eager mode (src/apm/core/eager.py) ---
