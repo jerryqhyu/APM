@@ -25,6 +25,8 @@ from apm.core.config_edit import Scalar
 from apm.core.conversations import related_runs, session_of
 from apm.core.eager import eager_view
 from apm.core.errors import ApmError
+from apm.core.feature_review import AGENT as FEATURE_REVIEWER
+from apm.core.feature_review import open_feature_pr, review_subject
 from apm.core.files import read_body, render_body
 from apm.core.git import GitError, rev_parse
 from apm.core.graph import Graph
@@ -38,6 +40,13 @@ from apm.core.reconcile import Report, describe, reconcile
 from apm.core.report import REPORTER
 from apm.core.report_branch import report_status
 from apm.core.review_lock import under_review
+from apm.core.review_next import (
+    CardError,
+    add_issue_task,
+    prepare_answers,
+    record_answers,
+    review_card,
+)
 from apm.core.settings import (
     ResolvedSettings,
     clear_override,
@@ -127,6 +136,17 @@ class AnswerRequest(BaseModel):
 class AcceptProposal(BaseModel):
     children: list[dict[str, Any]] | None = None
     """The children to create, if you edited or trimmed the proposal. Default: all of them."""
+
+
+class AnswerReview(BaseModel):
+    review: str
+    """The review whose questions these answer: the latest one, or the answers are refused."""
+    answers: dict[int, str]
+    """Question number (from 0) → your answer. Leave out the ones you don't answer."""
+
+
+class IssueTask(BaseModel):
+    review: str
 
 
 class StartBatch(BaseModel):
@@ -287,6 +307,7 @@ def create_app(
             ],
             "settings": node_settings(config, graph, node_id),
             "eager": eager_view(store, config, graph, node_id),
+            "feature_review": review_card(project, store, graph, node_id),
         }
 
     def batch_view(graph: Graph, batch: Batch) -> dict[str, Any]:
@@ -530,6 +551,50 @@ def create_app(
         body = body or StartBatch()
         batch = implement_feature(queue, node_id, mode=body.mode, message=body.message)
         return batch_view(graph, batch)
+
+    # --- the feature review card ---
+
+    def review_step_of(node: str) -> tuple[Graph, NodeId]:
+        graph, node_id = locate(node)
+        step = review_subject(graph, node_id)[1]
+        if step is None:
+            raise CardError("this node has no feature review")
+        return graph, step
+
+    @app.post("/api/nodes/{node}/feature-review/answers", status_code=201)
+    async def answer_review(node: str, body: AnswerReview) -> dict[str, Any]:
+        """Sends your answers to the reviewer's questions: the review goes on in its
+        conversation, and the answers go into the feature's Decisions. A review with no
+        conversation to go on in (one recorded by hand) only records them: the next review
+        reads them there.
+        """
+        graph, step = review_step_of(node)
+        answers = prepare_answers(store, graph, body.review, body.answers)
+        if answers.record.node_id != step:
+            raise CardError("that review is about another feature")
+        running = store.list_runs(node_id=step, status="running")
+        if any(r.agent == FEATURE_REVIEWER for r in running):
+            raise CardError("the reviewer is still working: wait for its verdict")
+        run = None
+        if answers.record.run_id:
+            run = runner.continue_run(answers.record.run_id, answers.message)
+        record_answers(project, store, answers)
+        return {"run": asdict(run) if run is not None else None}
+
+    @app.post("/api/nodes/{node}/feature-review/issues/{issue}/task", status_code=201)
+    def issue_task(node: str, issue: int, body: IssueTask) -> dict[str, Any]:
+        """Adds a task to the feature for one of the review's issues."""
+        graph, step = review_step_of(node)
+        if store.get_feature_review(body.review).node_id != step:
+            raise CardError("that review is about another feature")
+        created = add_issue_task(project, store, graph, body.review, issue)
+        return node_detail(load_graph(project), created)
+
+    @app.post("/api/nodes/{node}/feature-review/pr")
+    def feature_pr(node: str) -> dict[str, Any]:
+        """Opens the feature's pull request, when automation left it to you."""
+        _, step = review_step_of(node)
+        return asdict(open_feature_pr(project, step))
 
     # --- the feature report ---
 

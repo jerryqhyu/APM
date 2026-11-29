@@ -3,6 +3,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { FeatureReportSection } from "./FeatureReport";
+import { FeatureReviewSection } from "./FeatureReview";
 import { EagerSection, eagerFeature } from "./Eager";
 import { Markdown, withoutEmptySections } from "./Markdown";
 import { TagEditor } from "./NodeList";
@@ -48,6 +49,8 @@ export interface DetailActions {
   implementAll: (id: string) => Promise<Batch>;
   /** Review every task of a feature (`POST /api/nodes/{id}/review-tasks`). */
   reviewTasks: (id: string) => Promise<Batch>;
+  /** Reloads the plan and these Details, after a change made here. */
+  refresh: () => Promise<void>;
 }
 
 const REVIEW_LABEL: Record<string, string> = {
@@ -60,6 +63,7 @@ const REVIEW_LABEL: Record<string, string> = {
 
 export function NodeDetails({ detail, nodes, actions }: { detail: NodeDetail; nodes: NodeView[]; actions: DetailActions }) {
   const review = detail.review;
+  const card = detail.feature_review;
   const eager = eagerFeature(detail);
   return (
     <article className="details">
@@ -88,9 +92,13 @@ export function NodeDetails({ detail, nodes, actions }: { detail: NodeDetail; no
         {detail.under_review && <span className="badge warn">Under review</span>}
       </div>
       <TagEditor key={`tags-${detail.id}`} tags={detail.tags} onSave={(tags) => actions.patch({ tags })} />
+      {/* On the feature, while its tasks are still being built, the feature's own card says it all. */}
+      {card && (detail.kind === "review" || card.next.key !== "waiting") && (
+        <FeatureReviewSection card={card} here={detail.id} nodes={nodes} actions={actions} />
+      )}
       <NextStep detail={detail} nodes={nodes} actions={actions} />
 
-      {detail.proposals.map((proposal) => (
+      {detail.proposals.filter((p) => p.id !== card?.proposal?.id).map((proposal) => (
         <div key={proposal.id} className="callout proposal">
           <span>{proposalSummary(proposal, detail.title)}</span>
           <button className="primary" onClick={() => actions.review(proposal)}>
@@ -104,7 +112,13 @@ export function NodeDetails({ detail, nodes, actions }: { detail: NodeDetail; no
         </div>
       )}
 
-      <Body key={`body-${detail.id}`} body={detail.body} onSave={(body) => actions.patch({ body })} />
+      <Body
+        key={`body-${detail.id}`}
+        body={detail.body}
+        onSave={(body) => actions.patch({ body })}
+        // The review card shows the review: its section of the step's description would repeat it.
+        hide={detail.kind === "review" && card?.review ? "Feature review" : undefined}
+      />
       {review && !["none", "running"].includes(review.state) && (
         <TaskReviewSection detail={detail} onReview={() => actions.runAgent("apm-task-reviewer", detail.id)} />
       )}
@@ -848,8 +862,8 @@ function TitleEditor({ title, onSave }: { title: string; onSave: (title: string)
   );
 }
 
-function Body({ body, onSave }: { body: string; onSave: (body: string) => Promise<void> }) {
-  const shown = useMemo(() => withoutEmptySections(body), [body]);
+function Body({ body, onSave, hide }: { body: string; onSave: (body: string) => Promise<void>; hide?: string }) {
+  const shown = useMemo(() => withoutEmptySections(hide ? withoutSection(body, hide) : body), [body, hide]);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(body);
   const [saving, setSaving] = useState(false);
@@ -900,6 +914,15 @@ function Body({ body, onSave }: { body: string; onSave: (body: string) => Promis
       )}
     </section>
   );
+}
+
+/** `text` without its `## <title>` section. */
+function withoutSection(text: string, title: string): string {
+  const lines = text.split("\n");
+  const start = lines.findIndex((line) => line.trim() === `## ${title}`);
+  if (start < 0) return text;
+  const after = lines.findIndex((line, i) => i > start && line.startsWith("## "));
+  return [...lines.slice(0, start), ...(after < 0 ? [] : lines.slice(after))].join("\n");
 }
 
 function RefList({ refs, onPick, onRemove }: { refs: NodeRef[]; onPick: (id: string) => void; onRemove?: (id: string) => void }) {

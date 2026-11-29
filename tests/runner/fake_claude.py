@@ -16,6 +16,8 @@ What it does is steered by FAKE_CLAUDE (a comma-separated set of words):
 - `other-control`: send a control request that isn't a permission prompt.
 - `review-gaps`: the feature reviewer finds the feature incomplete, with one follow-up task.
 - `review-stacked-gaps`: the same, with a second follow-up that depends on the first.
+- `review-questions`: the same as `review-gaps`, and the reviewer asks the user two questions.
+  Resumed, it has no questions left and passes the feature (after the follow-up is done).
 - `too-big`, `unclear`, `bad-verdict`: the task reviewer's verdict (else `pass`); `bad-verdict` is
   `too_big` with no split.
 - The feature reporter returns a report that names the detail level its prompt asked for (and
@@ -96,6 +98,19 @@ GAPS = {
         }
     ],
 }
+
+QUESTIONS = [
+    {
+        "question": "Should a bad line stop the import, or be skipped?",
+        "why": "It decides whether 'It handles errors' is met.",
+        "options": ["Stop", "Skip it"],
+    },
+    {
+        "question": "Did you check the output on Windows?",
+        "why": "Not checkable here.",
+        "options": [],
+    },
+]
 
 QUESTION = {
     "question": "Tabs or spaces?",
@@ -211,6 +226,10 @@ def main() -> int:
                 answer |= {"verdict": "too_big"}
         elif agent == "apm-feature-reviewer":
             answer = json.loads(json.dumps(GAPS if "review-gaps" in modes else FEATURE_REVIEW))
+            if "review-questions" in modes:
+                answer = json.loads(json.dumps(GAPS if not resumed else FEATURE_REVIEW))
+                if not resumed:
+                    answer["questions"] = QUESTIONS
             if "review-stacked-gaps" in modes:
                 then = {"key": "f", "title": "Report errors", "depends_on_keys": ["e"]}
                 answer = json.loads(json.dumps(GAPS))

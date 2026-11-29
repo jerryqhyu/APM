@@ -206,6 +206,85 @@ export interface NodeDetail extends NodeView {
   settings: NodeSettings;
   /** A feature's eager build, or a task's place in one; null when eager mode doesn't apply. */
   eager: EagerFeature | EagerTaskInfo | null;
+  /** On a feature with a review step, and on the step: its review and what to do next. */
+  feature_review: FeatureReviewCard | null;
+}
+
+// --- the feature review card (src/apm/core/review_next.py) ---
+
+export type ReviewNextKey =
+  | "waiting"
+  | "start"
+  | "reviewing"
+  | "failed"
+  | "answer"
+  | "accept"
+  | "build"
+  | "rerun"
+  | "merge"
+  | "open_pr"
+  | "done";
+
+export interface FeatureReviewQuestion {
+  question: string;
+  /** What hangs on the answer. */
+  why: string;
+  /** Likely answers; the user can always write their own. */
+  options: string[];
+  /** Your answer, once sent. */
+  answer: string | null;
+}
+
+export interface FeatureReviewIssue {
+  severity: "blocker" | "major" | "minor";
+  problem: string;
+  where: string;
+  suggestion: string;
+  /** The task you added for it, if you did. */
+  task: string | null;
+}
+
+export interface FeatureReviewCriterion {
+  criterion: string;
+  status: "met" | "partial" | "missing" | "unverified";
+  evidence: string;
+}
+
+export interface FeatureReviewView {
+  id: string;
+  run_id: string | null;
+  branch: string;
+  sha: string;
+  created: number;
+  /** The verdict APM holds the review to: complete only with every criterion met. */
+  complete: boolean;
+  verdict: "complete" | "incomplete";
+  summary: string;
+  criteria: FeatureReviewCriterion[];
+  issues: FeatureReviewIssue[];
+  questions: FeatureReviewQuestion[];
+  answered: boolean;
+  /** How many follow-up tasks it proposed. */
+  follow_ups: number;
+}
+
+export interface FeatureReviewCard {
+  feature: string;
+  step: string;
+  /** The latest review; null before the first. */
+  review: FeatureReviewView | null;
+  /** The review run working now. */
+  running: string | null;
+  failed: { run: string; error: string | null } | null;
+  /** Its follow-up tasks, while they wait for you to add them. */
+  proposal: Proposal | null;
+  /** The tasks it added: accepted follow-ups, and tasks you added for its issues. */
+  tasks: string[];
+  /** The feature's tasks that aren't done yet. */
+  waiting_on: string[];
+  /** The feature's pull request, once a passing review opened it. */
+  pr: string | null;
+  next: { key: ReviewNextKey; text: string };
 }
 
 // --- eager mode (src/apm/core/eager.py) ---
